@@ -1,7 +1,7 @@
 {
   "fps": 40,
   "transitionSeconds": {
-    "min": 8,
+    "min": 4,
     "max": 40
   },
   "masterMode": {
@@ -39,7 +39,9 @@
     "fadeDownSeconds": 3
   },
   "music": {
-    "avDelayMs": 2153
+    "avDelayMs": 0,
+    "colourTransitionSeconds": 3,
+    "loudnessSmoothingSeconds": 0.8
   },
   "webPort": 8080,
   "usb": {
@@ -89,13 +91,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -105,13 +108,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -121,13 +125,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -137,13 +142,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -153,13 +159,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -169,13 +176,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -185,13 +193,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -201,13 +210,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -217,13 +227,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -233,13 +244,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -249,13 +261,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -265,13 +278,14 @@
       "type": "4ch-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     },
     {
@@ -281,13 +295,14 @@
       "type": "8ch-dimmer-rgbw",
       "lightsUpColour": {
         "red": 255,
-        "green": 254,
-        "blue": 245
+        "green": 122,
+        "blue": 107
       },
       "colourResponse": {
         "mode": "audio",
         "band": "all",
-        "baseHue": 0
+        "direction": "clockwise",
+        "baseHue": 239
       }
     }
   ]

@@ -57,6 +57,7 @@
           <output id="hue-value">0°</output>
         </div>
 
+        <div id="energy-readout" class="energy-readout" hidden>Energy vs median <output id="energy-vs-median">0%</output></div>
         <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">
           <div class="wheel-centre"><span id="swatch"></span></div>
           <div id="target-pointer" class="pointer target-pointer" aria-hidden="true"><span class="handle"></span></div>
@@ -73,7 +74,8 @@
         </div>
 
         <fieldset id="colour-response" class="colour-response" disabled>
-          <legend>Automatic colour response</legend>
+          <legend>Selected-light settings</legend>
+          <span class="response-section-label">Operation</span>
           <div class="response-modes" role="radiogroup" aria-label="Automatic colour response">
             <label><input type="radio" name="colour-response-mode" value="off" checked> Audio off <small>slow random colours</small></label>
             <label><input type="radio" name="colour-response-mode" value="audio"> Use audio</label>
@@ -81,18 +83,19 @@
           <label class="response-field">Audio range
             <select id="colour-response-band"><option value="all">All</option><option value="bass">Bass</option><option value="middle">Middle</option><option value="treble">Treble</option><option value="vu">VU</option></select>
           </label>
-          <div class="response-base-colour"><span>Base colour</span><i id="colour-response-swatch" aria-hidden="true"></i><output id="colour-response-hue-value">0°</output><small>Anchor at minimum, median and maximum · use the wheel above</small></div>
-          <button id="apply-colour-response" class="secondary" type="button">Apply to selection</button>
-        </fieldset>
-
-        <div class="cortina-colour-control">
-          <label for="cortina-colour">
-            <span>Cortina colour</span>
-            <small>RGB allows white and warm white</small>
+          <label class="response-field">Energy direction
+            <select id="colour-response-direction"><option value="counterclockwise">Counter-clockwise</option><option value="clockwise">Clockwise</option></select>
           </label>
-          <input id="cortina-colour" type="color" value="#ffffff" aria-label="Cortina lights-up colour">
-          <button id="apply-cortina-colour" class="secondary" type="button" disabled>Apply to selected</button>
-        </div>
+          <div class="response-base-colour"><span>Base colour</span><i id="colour-response-swatch" aria-hidden="true"></i><output id="colour-response-hue-value">0°</output><small>Anchor at minimum, median and maximum · use the wheel above</small></div>
+          <div class="cortina-colour-control">
+            <label for="cortina-colour">
+              <span>Cortina colour</span>
+              <small>RGB allows white and warm white</small>
+            </label>
+            <input id="cortina-colour" type="color" value="#ffffff" aria-label="Cortina lights-up colour">
+          </div>
+          <button id="apply-selection-settings" class="secondary apply-selection-settings" type="button">Apply to selection</button>
+        </fieldset>
       </section>
 
     </div>

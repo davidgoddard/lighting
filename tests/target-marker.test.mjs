@@ -18,7 +18,7 @@ test('card refresh restores ghost target for a selected DMX/table pair', () => {
     selectedIds: () => inputs.filter(input => input.checked).map(input => input.value),
     document: {querySelectorAll: () => inputs, documentElement:{style:{setProperty(){}}}},
     targetPointer:{classList:{toggle:(name, on) => { visible=on; }},style:{}},
-    setHue(){}, updateSelectionSummary(){},
+    setHue(){}, renderEnergyVsMedian(){}, updateSelectionSummary(){},
     renderLights: () => { inputs=fixtures.map(f => ({value:f.id,checked:false})); visible=false; }
   });
   vm.runInContext(functions, context);

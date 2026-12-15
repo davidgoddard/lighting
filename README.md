@@ -67,6 +67,11 @@ to resume without restarting its schedule. Static/manual colours,
 lights-up/cortina, pairing and the global master brightness still take priority
 over automatic music effects.
 
+Audio colour fades in and out over `music.colourTransitionSeconds` (three
+seconds by default). The handoff follows the shortest path around the colour
+wheel, preventing a sudden jump when analysis becomes ready, playback stops,
+or a song ends.
+
 ### How the analysis works (no trained model)
 
 FFmpeg decodes a mono 11,025 Hz signal in a worker thread. A 2,048-point
@@ -102,13 +107,23 @@ colour remains static. The modes are:
 | **Bass** | Uses energy below 250 Hz and applies the same loudness-to-colour mapping around the chosen base colour. |
 | **Middle** | Uses energy from 250 Hz to 2 kHz around the chosen base colour. |
 | **Treble** | Uses energy above 2 kHz around the chosen base colour. |
-| **VU** | Uses the unsmoothed short-time audio level as a classic meter: green at low level through yellow to red at peak level. Attack is almost immediate and release decays over roughly 0.9 seconds. The base-colour choice is not used in this mode. |
+| **VU** | Uses the unsmoothed short-time audio level as a classic meter: green at low level through yellow to red at peak level. Attack is smoothed over roughly 0.18 seconds and release decays over roughly 0.9 seconds. The base-colour choice is not used in this mode. |
 
 All, Bass, Middle and Treble deliberately use smoothed traces so that their
 colours flow rather than flicker. VU uses a separate unsmoothed trace so that
 musical attacks remain visible. Levels are normalized to the current recording,
 so the available colour range is useful for both quiet and loudly mastered
 tracks; it is not an absolute sound-pressure meter or a live microphone input.
+
+The full-range and band traces use a centred Gaussian whose standard deviation
+is configured by `music.loudnessSmoothingSeconds` (`1.2` by default). Because
+the kernel is centred, it incorporates future samples out to approximately
+three times that value; the default therefore has a diminishing forward reach
+of about 3.6 seconds. Lower values make the response more immediate and shorten
+the apparent look-ahead; higher values anticipate over a longer interval and
+produce broader, slower colour movement. `0` effectively disables this
+smoothing. The setting is used during track analysis, so restart Lighting and
+reload the track after changing it.
 
 The chosen mode, frequency band and base hue are saved per fixture in the
 active `config.json` and restored when Lighting restarts. Applying a setting to
@@ -208,21 +223,31 @@ The page provides:
   whether it is supplying master or wandering targets.
 - **Fixture selection** and **Select all**.
 - A **colour wheel**. Moving it holds the selected fixtures at a static hue.
+  When exactly one audio-responsive light (or one paired group) is selected,
+  the wheel follows its live rendered hue without changing the stored base
+  colour shown in the settings below. A right-aligned readout above the wheel
+  shows its current energy as percentage points above or below the analysed
+  median for that light's selected audio range.
 - **Resume wandering**, which removes the static override from the selection.
 - **Pair / add**, which makes selected fixtures follow one leader, and
   **Unpair**, which detaches selected members.
 - **Cortina colour**, an RGB picker for the selected fixtures' lights-up colour.
-  Press **Apply to selected** to apply it immediately and save it into the
-  active configuration file. RGB permits pure white, warm white, or a calibrated
-  colour for fixtures whose RGB white is unattractive.
+  RGB permits pure white, warm white, or a calibrated colour for fixtures whose
+  RGB white is unattractive.
 - **Master brightness**, which affects every fixture in every mode. Fixtures
   with a brightness/dimmer channel receive this value directly; RGB-only
   fixtures have their RGB values scaled.
 - **Automatic colour response**, which assigns Audio off, All, Bass, Middle,
   Treble or VU to the selected fixtures. For All and the three frequency bands,
-  choose the base colour on the main wheel before pressing **Apply to selected**.
+  choose the base colour and whether increasing energy travels clockwise or
+  counter-clockwise from that colour before pressing **Apply to selected**. The
+  direction is saved separately for each fixture, so lights can react to the
+  same audio range in opposite directions around the wheel regardless of their
+  chosen base colours.
   VU always runs from green through yellow to red and therefore ignores the
-  base colour.
+  base colour and direction.
+- A single **Apply to selection** button beneath these settings saves both the
+  chosen operation and cortina colour to every selected DMX fixture.
 
 Cortina colour is applied to **every explicitly selected DMX fixture** (paired
 or not), without changing its pairing or wandering settings. The picker keeps
@@ -671,6 +696,12 @@ the absolute path to this repository. Do not use `~` in the plist.
   <key>WorkingDirectory</key>
   <string>/absolute/path/to/Lighting</string>
 
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -689,6 +720,30 @@ Load the agent without rebooting:
 ```sh
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.local.lighting.plist
 ```
+
+After changing the application code, restart the loaded agent and its Lighting
+process so that it uses the new code:
+
+```sh
+launchctl kickstart -k "gui/$(id -u)/com.local.lighting"
+```
+
+Lighting runs directly from this repository, so no rebuild is required. If a
+supported DMX device is connected, the updated application starts immediately;
+otherwise the watcher waits until one is connected. Reload
+`http://localhost:8080` in the browser after restarting. To follow the startup
+output and errors, run:
+
+```sh
+tail -f /tmp/lighting.log /tmp/lighting-error.log
+```
+
+The `EnvironmentVariables` entry in the plist makes Homebrew-installed tools
+available to Lighting when it is started by macOS. In particular, music
+analysis requires `ffmpeg`. If the dashboard reports
+`Cannot launch ffmpeg: spawn ffmpeg ENOENT`, confirm that it is installed with
+`command -v ffmpeg`, ensure its directory is included in the plist's `PATH`,
+then reload the LaunchAgent using `bootout` and `bootstrap` as shown below.
 
 The watcher now starts at login but Lighting itself starts only after a matching
 device is present. It reads the uDMX IDs, ESP32 vendor ID, Open DMX paths and

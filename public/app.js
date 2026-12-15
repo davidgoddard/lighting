@@ -3,6 +3,8 @@ const wheel = document.querySelector("#wheel");
 const pointer = document.querySelector("#pointer");
 const targetPointer = document.querySelector("#target-pointer");
 const hueValue = document.querySelector("#hue-value");
+const energyReadout = document.querySelector("#energy-readout");
+const energyVsMedian = document.querySelector("#energy-vs-median");
 const summary = document.querySelector("#selection-summary");
 const status = document.querySelector("#status");
 const wanderButton = document.querySelector("#wander");
@@ -16,16 +18,17 @@ const brightnessValue = document.querySelector("#brightness-value");
 const lightsUpButton = document.querySelector("#lights-up");
 const lightsUpLabel = document.querySelector("#lights-up-label");
 const cortinaColourInput = document.querySelector("#cortina-colour");
-const applyCortinaColourButton = document.querySelector("#apply-cortina-colour");
+const applySelectionSettingsButton = document.querySelector("#apply-selection-settings");
 const colourResponse = document.querySelector("#colour-response");
 const colourResponseBand = document.querySelector("#colour-response-band");
+const colourResponseDirection = document.querySelector("#colour-response-direction");
 const colourResponseSwatch = document.querySelector("#colour-response-swatch");
 const colourResponseHueValue = document.querySelector("#colour-response-hue-value");
 const responseBaseColour = colourResponseSwatch.closest(".response-base-colour");
-const applyColourResponseButton = document.querySelector("#apply-colour-response");
 const avDelayInput = document.querySelector("#music-delay");
 let fixtures = [];
 let hue = 0;
+let responseBaseHue = 0;
 let dragging = false;
 let sendTimer;
 let staticUpdateRunning = false;
@@ -99,6 +102,16 @@ function trackedFixture() {
   return fixtures.find(fixture => fixture.id === id) ?? null;
 }
 
+function renderEnergyVsMedian(fixture = trackedFixture()) {
+  const rawValue = fixture?.energyVsMedian;
+  const value = Number(rawValue);
+  const show = fixture?.colourResponse?.mode === "audio" && rawValue !== null && rawValue !== undefined && Number.isFinite(value);
+  energyReadout.hidden = !show;
+  if (!show) return;
+  const rounded = Math.round(value);
+  energyVsMedian.value = `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded)}%`;
+}
+
 function animateLightTargets(now) {
   for (const [id, transition] of lightTransitions) {
     const rawProgress = transition.durationMs === 0
@@ -115,7 +128,7 @@ function animateLightTargets(now) {
       ? `rgb(${displayed.red} ${displayed.green} ${displayed.blue})` : `hsl(${currentHue} 100% 50%)`);
     const tracked = trackedFixture();
     if (
-      !dragging && tracked?.id === id && fixture?.mode === "wander"
+      !dragging && tracked?.id === id && fixture?.mode === "wander" && fixture.colourResponse?.mode !== "audio"
     ) {
       setHue(currentHue);
     }
@@ -152,7 +165,8 @@ function normalizedHue(value) {
 }
 
 function showTarget(fixture) {
-  const show = fixture?.kind !== "bridge" && fixture?.mode === "wander" && Number.isFinite(Number(fixture.targetHue));
+  const show = fixture?.kind !== "bridge" && fixture?.mode === "wander" &&
+    fixture.colourResponse?.mode !== "audio" && Number.isFinite(Number(fixture.targetHue));
   targetPointer.classList.toggle("visible", show);
   if (!show) return;
   const targetHue = normalizedHue(fixture.targetHue);
@@ -162,10 +176,11 @@ function showTarget(fixture) {
 
 function syncWheelToSelection(initial = false) {
   const fixture = trackedFixture();
+  renderEnergyVsMedian(fixture);
   showTarget(fixture);
   if (!fixture || dragging) return;
   if (fixture.colourResponse?.mode === "audio") {
-    setHue(fixture.colourResponse.baseHue);
+    setHue(fixture.hue, false, false);
     return;
   }
   if (initial || fixture.mode === "wander") {
@@ -260,26 +275,28 @@ function hexToColour(hex) {
 // selected first. Keep it stable when changing a multi-fixture selection.
 function syncCortinaColourToSelection() {
   const selected = fixtures.filter(fixture => selectedIds().includes(fixture.id) && fixture.kind !== "bridge");
-  applyCortinaColourButton.disabled = selected.length === 0;
+  applySelectionSettingsButton.disabled = selected.length === 0;
 }
 
-function setHue(nextHue, send = false) {
+function setHue(nextHue, send = false, updateResponseBase = true) {
   hue = (Math.round(nextHue) + 360) % 360;
   document.documentElement.style.setProperty("--accent", `hsl(${hue} 100% 50%)`);
   pointer.style.transform = `rotate(${hue - 90}deg)`;
   hueValue.value = `${hue}°`;
   wheel.setAttribute("aria-valuenow", hue);
-  colourResponseSwatch.style.background = `hsl(${hue} 100% 50%)`;
-  colourResponseHueValue.value = `${hue}°`;
-  const responseMode = colourResponse.querySelector('input[name="colour-response-mode"]:checked')?.value;
-  if (send && selectedIds().length && responseMode !== "audio") scheduleStaticUpdate();
+  if (updateResponseBase) {
+    responseBaseHue = hue;
+    colourResponseSwatch.style.background = `hsl(${responseBaseHue} 100% 50%)`;
+    colourResponseHueValue.value = `${responseBaseHue}°`;
+  }
+  if (send && selectedIds().length) scheduleStaticUpdate();
 }
 
 function selectedColourResponse() {
   const selected = fixtures.filter(fixture => selectedIds().includes(fixture.id) && fixture.kind !== "bridge");
   const leaders = [...new Map(selected.map(fixture => [fixture.pairLeaderId ?? fixture.id, fixture])).values()];
   if (!leaders.length) return null;
-  const fallback = { mode: "off", band: "all", baseHue: 0 };
+  const fallback = { mode: "off", band: "all", direction: "counterclockwise", baseHue: 0 };
   const first = leaders[0].colourResponse ?? fallback;
   return leaders.every(fixture => JSON.stringify(fixture.colourResponse ?? fallback) === JSON.stringify(first)) ? first : null;
 }
@@ -291,14 +308,20 @@ function syncColourResponseToSelection(moveWheel = false) {
   if (assignment) {
     colourResponse.querySelector(`input[name="colour-response-mode"][value="${assignment.mode}"]`).checked = true;
     colourResponseBand.value = assignment.band;
+    colourResponseDirection.value = assignment.direction ?? "counterclockwise";
     colourResponse.dataset.mixed = "false";
-    if (moveWheel && assignment.mode === "audio") setHue(assignment.baseHue);
+    if (assignment.mode === "audio") {
+      responseBaseHue = normalizedHue(assignment.baseHue);
+      colourResponseSwatch.style.background = `hsl(${responseBaseHue} 100% 50%)`;
+      colourResponseHueValue.value = `${Math.round(responseBaseHue)}°`;
+    }
   } else if (selected) colourResponse.dataset.mixed = "true";
   const audio = colourResponse.querySelector('input[name="colour-response-mode"]:checked')?.value === "audio";
   colourResponseBand.disabled = !audio;
+  colourResponseDirection.disabled = !audio || colourResponseBand.value === "vu";
   responseBaseColour.classList.toggle("unused", audio && colourResponseBand.value === "vu");
-  colourResponseSwatch.style.background = `hsl(${hue} 100% 50%)`;
-  colourResponseHueValue.value = `${hue}°`;
+  colourResponseSwatch.style.background = `hsl(${responseBaseHue} 100% 50%)`;
+  colourResponseHueValue.value = `${Math.round(responseBaseHue)}°`;
 }
 
 function updateSelectionSummary() {
@@ -397,9 +420,9 @@ function scheduleStaticUpdate() {
         if (!result.updated.includes(fixture.id)) continue;
         Object.assign(fixture, { hue: requestedHue, mode: "static" });
         lightTransitions.delete(fixture.id);
+        updateFixtureCard(fixture);
       }
       syncWheelToSelection();
-      renderLightsPreservingSelection(ids);
       status.textContent = "Colour held";
     } catch (error) {
       status.textContent = error.message;
@@ -448,51 +471,42 @@ for (const input of colourResponse.querySelectorAll('input[name="colour-response
   input.addEventListener("change", () => {
     const audio = input.value === "audio";
     colourResponseBand.disabled = !audio;
+    colourResponseDirection.disabled = !audio || colourResponseBand.value === "vu";
     if (audio) {
       const assignment = selectedColourResponse();
-      if (assignment) setHue(assignment.baseHue);
+      if (assignment) {
+        responseBaseHue = normalizedHue(assignment.baseHue);
+        colourResponseSwatch.style.background = `hsl(${responseBaseHue} 100% 50%)`;
+        colourResponseHueValue.value = `${Math.round(responseBaseHue)}°`;
+      }
     }
   });
 }
 colourResponseBand.addEventListener("change", () => {
   responseBaseColour.classList.toggle("unused", colourResponseBand.value === "vu");
+  colourResponseDirection.disabled = colourResponseBand.value === "vu";
 });
-applyColourResponseButton.addEventListener("click", async () => {
+applySelectionSettingsButton.addEventListener("click", async () => {
   const ids = fixtures.filter(fixture => fixture.kind !== "bridge" && selectedIds().includes(fixture.id)).map(fixture => fixture.id);
   if (!ids.length) return;
   const mode = colourResponse.querySelector('input[name="colour-response-mode"]:checked').value;
   try {
-    applyColourResponseButton.disabled = true;
-    const result = await post("/api/colour-response", { fixtureIds: ids, mode,
-      band: colourResponseBand.value, baseHue: hue });
-    for (const fixture of fixtures) if (result.updated.includes(fixture.id)) fixture.colourResponse = { ...result.assignment };
-    status.textContent = mode === "off" ? "Slow random colours selected" : `${colourResponseBand.options[colourResponseBand.selectedIndex].text} response applied`;
-    renderLightsPreservingSelection(ids);
-  } catch (error) { status.textContent = error.message; }
-  finally { applyColourResponseButton.disabled = false; }
-});
-
-applyCortinaColourButton.addEventListener("click", async () => {
-  // Cortina colour is a property of each selected DMX fixture, independent
-  // of any pairing/master-wander relationship. The table bridge has no
-  // cortina-colour property and is deliberately excluded.
-  const ids = fixtures.filter(fixture => fixture.kind !== "bridge" && selectedIds().includes(fixture.id)).map(fixture => fixture.id);
-  if (!ids.length) return;
-  applyCortinaColourButton.disabled = true;
-  try {
-    const result = await post("/api/lights-up-colour", {
+    applySelectionSettingsButton.disabled = true;
+    const responseResult = await post("/api/colour-response", { fixtureIds: ids, mode,
+      band: colourResponseBand.value, direction: colourResponseDirection.value, baseHue: responseBaseHue });
+    const cortinaResult = await post("/api/lights-up-colour", {
       fixtureIds: ids,
       colour: hexToColour(cortinaColourInput.value)
     });
     for (const fixture of fixtures) {
-      if (result.updated.includes(fixture.id)) fixture.lightsUpColour = result.colour;
+      if (responseResult.updated.includes(fixture.id)) fixture.colourResponse = { ...responseResult.assignment };
+      if (cortinaResult.updated.includes(fixture.id)) fixture.lightsUpColour = cortinaResult.colour;
     }
-    status.textContent = `Cortina colour saved for ${result.updated.length} selected DMX light${result.updated.length === 1 ? "" : "s"}`;
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    syncCortinaColourToSelection();
-  }
+    const operation = mode === "off" ? "slow random colours" : `${colourResponseBand.options[colourResponseBand.selectedIndex].text} audio`;
+    status.textContent = `Applied ${operation} and cortina colour to ${ids.length} selected light${ids.length === 1 ? "" : "s"}`;
+    renderLightsPreservingSelection(ids);
+  } catch (error) { status.textContent = error.message; }
+  finally { syncCortinaColourToSelection(); }
 });
 
 lightsUpButton.addEventListener("click", async () => {
@@ -582,7 +596,13 @@ try {
     for (const output of JSON.parse(event.data)) {
       const fixture = fixtures.find(item => item.id === output.id);
       if (fixture) Object.assign(fixture, { hue: output.hue, finalRgb: output.rgb,
-        emulatedRgb: output.emulatedRgb ?? output.rgb, finalBrightness: output.brightness });
+        emulatedRgb: output.emulatedRgb ?? output.rgb, finalBrightness: output.brightness,
+        energyVsMedian: output.energyVsMedian });
+      const tracked = trackedFixture();
+      if (!dragging && tracked?.id === output.id && tracked.colourResponse?.mode === "audio") {
+        setHue(output.hue, false, false);
+        renderEnergyVsMedian(tracked);
+      }
       document.querySelector(`.light[data-id="${CSS.escape(output.id)}"]`)?.style.setProperty(
         "--light-colour", `rgb(${(output.emulatedRgb ?? output.rgb).red} ${(output.emulatedRgb ?? output.rgb).green} ${(output.emulatedRgb ?? output.rgb).blue})`);
     }

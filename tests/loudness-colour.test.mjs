@@ -106,13 +106,29 @@ test('all uses whole-track loudness and anchors minimum, median and maximum at t
   assert.equal(at(.5).look.fixtureHues.all, 225);
 });
 
-test('VU attacks immediately and releases slowly from red towards green', () => {
+test('each fixture can send increasing energy in either direction around the wheel', () => {
+  const assignments = {
+    purple: { mode: 'audio', band: 'all', direction: 'counterclockwise', baseHue: 0 },
+    orange: { mode: 'audio', band: 'all', direction: 'clockwise', baseHue: 0 }
+  };
+  const at = createLoudnessColourDirector(profile([0, 5, 10]), {}, ['purple', 'orange'], assignments);
+  assert.equal(at(.25).look.fixtureHues.purple, 270);
+  assert.equal(at(.25).look.fixtureHues.orange, 90);
+  assert.equal(at(.25).look.fixtureEnergyVsMedian.purple, -37.5);
+  assert.equal(at(.25).look.fixtureEnergyVsMedian.orange, -37.5);
+  assert.equal(at(1).look.fixtureHues.purple, 0);
+  assert.equal(at(1).look.fixtureHues.orange, 0);
+  assert.equal(at(1).look.fixtureEnergyVsMedian.purple, 0);
+});
+
+test('VU attacks smoothly and releases slowly from red towards green', () => {
   const at = createLoudnessColourDirector(profile([2, 10, 2, 2]), {}, ['vu'], {
     vu: { mode: 'audio', band: 'vu', baseHue: 245 }
   });
   assert.equal(at(0).look.fixtureHues.vu, 120);
-  assert.equal(at(.25).look.fixtureHues.vu, 0, 'attack completes in one quarter of a sample interval');
-  assert.equal(at(1).look.fixtureHues.vu, 0, 'a rising peak reaches red in one sample');
+  assert.ok(at(.25).look.fixtureHues.vu > 80 && at(.25).look.fixtureHues.vu < 100,
+    'attack moves smoothly rather than jumping straight to red');
+  assert.ok(at(1).look.fixtureHues.vu < 1, 'a sustained rising peak reaches red promptly');
   assert.ok(at(2).look.fixtureHues.vu > 70 && at(2).look.fixtureHues.vu < 90,
     'one second after the peak the meter is still decaying');
   assert.ok(at(3).look.fixtureHues.vu > at(2).look.fixtureHues.vu,
@@ -126,6 +142,6 @@ test('VU uses the unsmoothed meter trace instead of the ambient loudness trace',
     vu: { mode: 'audio', band: 'vu', baseHue: 0 }
   });
   assert.equal(at(0).look.fixtureHues.vu, 120);
-  assert.equal(at(1).look.fixtureHues.vu, 0);
+  assert.ok(at(1).look.fixtureHues.vu < 1);
   assert.ok(at(2).look.fixtureHues.vu > 70 && at(2).look.fixtureHues.vu < 90);
 });

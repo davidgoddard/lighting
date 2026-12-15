@@ -25,22 +25,34 @@ function fail(message) {
 
 function validateMusicConfig(source = {}) {
   const avDelayMs = Number(source.avDelayMs ?? 0);
+  const loudnessSmoothingSeconds = Number(source.loudnessSmoothingSeconds ?? 1.2);
+  const colourTransitionSeconds = Number(source.colourTransitionSeconds ?? 3);
   if (!Number.isFinite(avDelayMs) || avDelayMs < 0 || avDelayMs > 4000) {
     fail("music.avDelayMs must be from 0 to 4000");
   }
-  return { avDelayMs };
+  if (!Number.isFinite(colourTransitionSeconds) || colourTransitionSeconds < 0.1 || colourTransitionSeconds > 30) {
+    fail("music.colourTransitionSeconds must be from 0.1 to 30");
+  }
+  if (!Number.isFinite(loudnessSmoothingSeconds) || loudnessSmoothingSeconds < 0 || loudnessSmoothingSeconds > 10) {
+    fail("music.loudnessSmoothingSeconds must be from 0 to 10");
+  }
+  return { avDelayMs, colourTransitionSeconds, loudnessSmoothingSeconds };
 }
 
 function validateColourResponse(source = {}, name = "colourResponse") {
   const mode = source.mode ?? "off";
   const band = source.band ?? "all";
+  const direction = source.direction ?? "counterclockwise";
   const baseHue = Number(source.baseHue ?? 0);
   if (!["off", "audio"].includes(mode)) fail(`${name}.mode must be off or audio`);
   if (!["all", "bass", "middle", "treble", "vu"].includes(band)) {
     fail(`${name}.band must be all, bass, middle, treble, or vu`);
   }
+  if (!["clockwise", "counterclockwise"].includes(direction)) {
+    fail(`${name}.direction must be clockwise or counterclockwise`);
+  }
   if (!Number.isFinite(baseHue)) fail(`${name}.baseHue must be a number`);
-  return { mode, band, baseHue: ((baseHue % 360) + 360) % 360 };
+  return { mode, band, direction, baseHue: ((baseHue % 360) + 360) % 360 };
 }
 
 function integer(value, name, min, max) {
@@ -345,7 +357,7 @@ function selectPairLeaders(states, fixtureIds) {
 function copyCurrentBehaviour(config, mode, source, target, now) {
   const hue = source.staticHue ?? transitionHue(source.transition, now);
   target.staticHue = source.staticHue;
-  target.colourResponse = { ...(source.colourResponse ?? { mode: "off", band: "all", baseHue: 0 }) };
+  target.colourResponse = { ...(source.colourResponse ?? { mode: "off", band: "all", direction: "counterclockwise", baseHue: 0 }) };
   if (source.staticHue !== null) return;
   if (mode.name === "master") {
     const remaining = Math.max(
@@ -956,7 +968,11 @@ function fixtureOutput(config, states, state, now, controls) {
     const audioResponse = controllingState.colourResponse?.mode === "audio";
     if (audioResponse && controls.audioColourLook && controllingState.staticHue === null) {
       const look = controls.audioColourLook.look;
-      hue = look.fixtureHues?.[controllingState.fixture.id] ?? look.hue;
+      const audioHue = look.fixtureHues?.[controllingState.fixture.id] ?? look.hue;
+      const audioAmount = Math.max(0, Math.min(1, controls.audioColourAmount ?? 1));
+      const distance = ((audioHue - hue + 540) % 360) - 180;
+      if (audioAmount === 1) hue = audioHue;
+      else if (audioAmount > 0) hue = (hue + distance * audioAmount + 360) % 360;
       const channels = state.fixture.type?.channels ?? {};
       const hasDimmer = "brightness" in channels;
       let [red, green, blue] = hsvToRgb(hue, 1, 1);
@@ -1306,6 +1322,7 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
               pairLeaderId: state.pairLeaderId,
               pairLeaderName: state.pairLeaderId === null ? null : controllingState.fixture.name,
               colourResponse: controllingState.colourResponse,
+              energyVsMedian: controls.audioColourLook?.look.fixtureEnergyVsMedian?.[controllingState.fixture.id] ?? null,
               hue,
               targetHue: controllingState.staticHue === null
                 ? ((controllingState.transition.toHue % 360) + 360) % 360
@@ -1358,7 +1375,7 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
       }
       if (request.method === "POST" && url.pathname === "/api/music") {
         const body = await readJson(request);
-        config.music = validateMusicConfig(body);
+        config.music = validateMusicConfig({ ...config.music, ...body });
         await persistMusicConfig(config.music);
         json(response, 200, { music: config.music, status: playback.snapshot.status, reanalysing: false });
         return;
@@ -1626,7 +1643,7 @@ async function main() {
   let stopped = false;
   let timer;
   let webServer;
-  const analyseAudio = createAudioAnalyser();
+  const analyseAudio = createAudioAnalyser({ loudnessSmoothingSeconds: config.music.loudnessSmoothingSeconds });
   const playback = new PlaybackCoordinator({ analyse: analyseAudio });
   const stop = async signal => {
     if (stopped) return;
@@ -1649,10 +1666,12 @@ async function main() {
   process.once("SIGINT", () => void stop("SIGINT"));
   process.once("SIGTERM", () => void stop("SIGTERM"));
 
-  const controls = { masterBrightness: config.masterBrightness, mode, audioColourLook: null };
+  const controls = { masterBrightness: config.masterBrightness, mode, audioColourLook: null, audioColourAmount: 0 };
   let audioProfile = null;
   let audioColourDirector = null;
   let audioDirectorRevision = -1;
+  let lastAudioColourLook = null;
+  let lastAudioBlendAt = performance.now();
   console.log("Per-light audio colour response enabled");
   webServer = createWebServer(config, states, mode, controls, externalMaster, transport, playback);
   webServer.listen(config.webPort, "0.0.0.0", () => {
@@ -1666,6 +1685,8 @@ async function main() {
     const now = performance.now();
     try {
       const musicPosition = playback.position(now, config.music.avDelayMs);
+      const blendElapsed = Math.max(0, now - lastAudioBlendAt);
+      lastAudioBlendAt = now;
       // The ordinary wander clock always advances, including when paused or silent.
       updateMode(config, states, mode, now);
       if (playback.snapshot.status === "READY" && playback.snapshot.profile) {
@@ -1677,10 +1698,14 @@ async function main() {
             states.map(state => state.fixture.id), assignments);
           audioDirectorRevision = controls.directorRevision ?? 0;
         }
-        controls.audioColourLook = audioColourDirector(musicPosition, config.music);
-      } else {
-        controls.audioColourLook = null;
+        lastAudioColourLook = audioColourDirector(musicPosition, config.music);
       }
+      const audioTarget = playback.snapshot.status === "READY" && playback.snapshot.profile ? 1 : 0;
+      const blendStep = blendElapsed / (config.music.colourTransitionSeconds * 1000);
+      controls.audioColourAmount = audioTarget > controls.audioColourAmount
+        ? Math.min(audioTarget, controls.audioColourAmount + blendStep)
+        : Math.max(audioTarget, controls.audioColourAmount - blendStep);
+      controls.audioColourLook = controls.audioColourAmount > 0 ? lastAudioColourLook : null;
       const tableShouldFollowMaster = mode.name === "master";
       const musicMasterPaused = false;
       if (tableShouldFollowMaster && !musicMasterPaused) {
@@ -1702,6 +1727,7 @@ async function main() {
       mode.broadcastOutput?.(states.map(state => {
         const output = fixtureOutput(config, states, state, now, controls);
         return { id: state.fixture.id, hue: output.hue,
+          energyVsMedian: controls.audioColourLook?.look.fixtureEnergyVsMedian?.[pairLeader(states, state).fixture.id] ?? null,
           rgb: { red: output.values.red, green: output.values.green, blue: output.values.blue },
           emulatedRgb: emulatedRgb(state, output),
           brightness: output.values.brightness };

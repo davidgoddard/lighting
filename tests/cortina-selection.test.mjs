@@ -15,14 +15,14 @@ test('multi-select permits a single cortina colour even when paired fixtures or 
   ];
   let ids=['a','b','@table-lights'];
   const cortinaColourInput = { value:'#00ff44' };
-  const applyCortinaColourButton = { disabled:true };
-  const context=vm.createContext({ fixtures, selectedIds:()=>ids, cortinaColourInput, applyCortinaColourButton });
+  const applySelectionSettingsButton = { disabled:true };
+  const context=vm.createContext({ fixtures, selectedIds:()=>ids, cortinaColourInput, applySelectionSettingsButton });
   vm.runInContext(`${sync}\nsyncCortinaColourToSelection();`,context);
-  assert.equal(applyCortinaColourButton.disabled,false);
+  assert.equal(applySelectionSettingsButton.disabled,false);
   assert.equal(cortinaColourInput.value,'#00ff44', 'preserve operator-selected group colour');
   ids=['@table-lights'];
   vm.runInContext('syncCortinaColourToSelection();',context);
-  assert.equal(applyCortinaColourButton.disabled,true, 'no supported DMX lights selected');
+  assert.equal(applySelectionSettingsButton.disabled,true, 'no supported DMX lights selected');
 });
 
 test('cortina apply explicitly filters bridge but retains paired DMX IDs', () => {

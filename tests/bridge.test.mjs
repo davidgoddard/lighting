@@ -28,7 +28,7 @@ function harness() {
     offsetHue: (hue, offset) => (hue + offset + 360) % 360,
     createServer: callback => { handler = callback; return { once() {} }; }
   });
-  vm.runInContext(source + '\nglobalThis.api = {createWebServer, createExternalMasterMonitor, validateConfig, createFixtureState, createModeState, renderUniverse, applyMusicMotion, transitionHue, transitionProgress, releaseMusicTransitions, musicCanDriveHue, updateMode, setIndividualMode, tableMasterTransition};', context);
+  vm.runInContext(source + '\nglobalThis.api = {createWebServer, createExternalMasterMonitor, validateConfig, createFixtureState, createModeState, fixtureOutput, renderUniverse, applyMusicMotion, transitionHue, transitionProgress, releaseMusicTransitions, musicCanDriveHue, updateMode, setIndividualMode, tableMasterTransition};', context);
   return { api: context.api, port: () => port,
     setPersistedConfig: value => { persistedConfig = structuredClone(value); },
     persistedConfig: () => persistedConfig,
@@ -45,7 +45,8 @@ function harness() {
 test('colour response mode and base hue persist and restore per fixture', async () => {
   const h = harness();
   const sourceConfig = JSON.parse(readFileSync(new URL('../config.json', import.meta.url)));
-  const untouchedResponse = sourceConfig.fixtures[1].colourResponse ?? {mode:'off', band:'all', baseHue:0};
+  const untouchedResponse = { direction: 'counterclockwise',
+    ...(sourceConfig.fixtures[1].colourResponse ?? {mode:'off', band:'all', baseHue:0}) };
   h.setPersistedConfig(sourceConfig);
   const config = h.api.validateConfig(sourceConfig);
   const states = config.fixtures.slice(0, 2).map(fixture => h.api.createFixtureState(config, fixture, 0));
@@ -54,19 +55,39 @@ test('colour response mode and base hue persist and restore per fixture', async 
   h.api.createWebServer(config, states, mode, {}, externalMaster);
 
   const changed = await h.request('/api/colour-response', {
-    fixtureIds: [states[0].fixture.id], mode: 'audio', band: 'bass', baseHue: 725
+    fixtureIds: [states[0].fixture.id], mode: 'audio', band: 'bass',
+    direction: 'clockwise', baseHue: 725
   });
   assert.equal(changed.status, 200);
-  assert.deepEqual(changed.result.assignment, {mode:'audio', band:'bass', baseHue:5});
+  assert.deepEqual(changed.result.assignment,
+    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
   assert.deepEqual(h.persistedConfig().fixtures[0].colourResponse,
-    {mode:'audio', band:'bass', baseHue:5});
+    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
 
   const restarted = h.api.validateConfig(h.persistedConfig());
   const restoredState = h.api.createFixtureState(config, restarted.fixtures[0], 0);
   assert.deepEqual(JSON.parse(JSON.stringify(restoredState.colourResponse)),
-    {mode:'audio', band:'bass', baseHue:5});
+    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
   assert.deepEqual(JSON.parse(JSON.stringify(restarted.fixtures[1].colourResponse)),
     untouchedResponse);
+});
+
+test('loudness smoothing is validated and survives partial music setting updates', async () => {
+  const h = harness();
+  const sourceConfig = JSON.parse(readFileSync(new URL('../config.json', import.meta.url)));
+  h.setPersistedConfig(sourceConfig);
+  const config = h.api.validateConfig(sourceConfig);
+  const states = config.fixtures.slice(0, 1).map(fixture => h.api.createFixtureState(config, fixture, 0));
+  h.api.createWebServer(config, states, h.api.createModeState(config, 0), {},
+    { tableLeader: () => null, tableFixture: () => [] });
+  const changed = await h.request('/api/music', { avDelayMs: 275 });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.result.music.loudnessSmoothingSeconds, 1.2);
+  assert.equal(changed.result.music.colourTransitionSeconds, 3);
+  assert.equal(h.persistedConfig().music.loudnessSmoothingSeconds, 1.2);
+  assert.throws(() => h.api.validateConfig({ ...sourceConfig,
+    music: { ...sourceConfig.music, loudnessSmoothingSeconds: 10.1 } }),
+  /loudnessSmoothingSeconds/);
 });
 
 test('bridge-only commands, mixed selection validation, and disconnection', async () => {
@@ -224,6 +245,25 @@ test('table master follows the colour rendered by the per-light audio controller
   assert.equal(transition.durationMs, 250);
   assert.notEqual(transition.toHue, mode.masterTransition.toHue,
     'the dormant wander target must not be sent while the director renders DMX');
+});
+
+test('audio colour enters and exits through a shortest-path crossfade', () => {
+  const h = harness();
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const states = [h.api.createFixtureState(config, config.fixtures[0], 0)];
+  states[0].colourResponse = {mode:'audio',band:'all',direction:'counterclockwise',baseHue:0};
+  states[0].transition = {fromHue:350,toHue:350,startedAt:0,durationMs:1000};
+  const controls = {
+    mode: h.api.createModeState(config, 0), masterBrightness: 255,
+    audioColourLook: {look:{hue:10,fixtureHues:{[states[0].fixture.id]:10}}},
+    audioColourAmount: .5
+  };
+  assert.equal(h.api.fixtureOutput(config, states, states[0], 0, controls).hue, 0,
+    'halfway blend crosses red by the shortest path');
+  controls.audioColourAmount = 0;
+  assert.equal(h.api.fixtureOutput(config, states, states[0], 0, controls).hue, 350);
+  controls.audioColourAmount = 1;
+  assert.equal(h.api.fixtureOutput(config, states, states[0], 0, controls).hue, 10);
 });
 
 test('music master mode gives every automatic DMX fixture one shared trajectory', () => {
