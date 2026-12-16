@@ -13,6 +13,9 @@ export function validatePlaybackEvent(body) {
     if (!Number.isFinite(body[field]) || body[field] < 0) throw new Error(`Invalid ${field}`);
   }
   if (body.playbackRate > 4) throw new Error("Invalid playbackRate");
+  for (const key of ['kineticEnergy', 'expressiveEnergy']) {
+    if (body[key] != null && (!Number.isFinite(body[key]) || body[key] < 0 || body[key] > 100)) throw new Error(`Invalid ${key}`);
+  }
   return { ...body, title: basename(body.path) };
 }
 

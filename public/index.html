@@ -57,7 +57,6 @@
           <output id="hue-value">0°</output>
         </div>
 
-        <div id="energy-readout" class="energy-readout" hidden>Energy vs median <output id="energy-vs-median">0%</output></div>
         <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Hue" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">
           <div class="wheel-centre"><span id="swatch"></span></div>
           <div id="target-pointer" class="pointer target-pointer" aria-hidden="true"><span class="handle"></span></div>
@@ -77,16 +76,10 @@
           <legend>Selected-light settings</legend>
           <span class="response-section-label">Operation</span>
           <div class="response-modes" role="radiogroup" aria-label="Automatic colour response">
-            <label><input type="radio" name="colour-response-mode" value="off" checked> Audio off <small>slow random colours</small></label>
-            <label><input type="radio" name="colour-response-mode" value="audio"> Use audio</label>
+            <label><input type="radio" name="colour-response-mode" value="off" checked> Ordinary wander <small>no music response</small></label>
+            <label><input type="radio" name="colour-response-mode" value="audio"> Follow music</label>
           </div>
-          <label class="response-field">Audio range
-            <select id="colour-response-band"><option value="all">All</option><option value="bass">Bass</option><option value="middle">Middle</option><option value="treble">Treble</option><option value="vu">VU</option></select>
-          </label>
-          <label class="response-field">Energy direction
-            <select id="colour-response-direction"><option value="counterclockwise">Counter-clockwise</option><option value="clockwise">Clockwise</option></select>
-          </label>
-          <div class="response-base-colour"><span>Base colour</span><i id="colour-response-swatch" aria-hidden="true"></i><output id="colour-response-hue-value">0°</output><small>Anchor at minimum, median and maximum · use the wheel above</small></div>
+          <button id="apply-response" class="secondary apply-selection-settings" type="button">Apply operation</button>
           <div class="cortina-colour-control">
             <label for="cortina-colour">
               <span>Cortina colour</span>
@@ -94,7 +87,7 @@
             </label>
             <input id="cortina-colour" type="color" value="#ffffff" aria-label="Cortina lights-up colour">
           </div>
-          <button id="apply-selection-settings" class="secondary apply-selection-settings" type="button">Apply to selection</button>
+          <button id="apply-selection-settings" class="secondary apply-selection-settings" type="button">Apply cortina colour</button>
         </fieldset>
       </section>
 
@@ -103,6 +96,22 @@
       <div><h2 id="music-heading">Audio timing</h2><p id="music-status" class="muted">No track</p></div>
       <label class="delay-control">AV delay <input id="music-delay" type="range" min="0" max="4000" step="1"><output></output></label>
       <a class="secondary button-link" href="/calibrate">Open audio / lighting calibration</a>
+      <div class="music-experiment" id="music-experiment">
+        <h2>Music-responsive colour</h2>
+        <form id="music-settings">
+          <label>Energy scores <select id="energy-source"><option value="track">Automatic (track, then local engine)</option><option value="local">Local Tango Audio Engine</option><option value="manual">Manual overrides</option></select></label>
+          <label>Kinetic (manual / fallback) <input id="kinetic-score" type="range" min="0" max="100" step="1" value="50"><output id="kinetic-value">50</output></label>
+          <label>Expressive (manual / fallback) <input id="expressive-score" type="range" min="0" max="100" step="1" value="50"><output id="expressive-value">50</output></label>
+          <label>Expressive sensitivity <input id="expressive-gain" type="range" min="0" max="2" step="0.1" value="1"><output id="gain-value">1.0×</output></label>
+          <label>Pulse sensitivity <input id="pulse-gain" type="range" min="0" max="2" step="0.1" value="2"><output id="pulse-gain-value">2.0×</output></label>
+          <button class="secondary" type="submit">Apply music settings</button>
+          <p id="music-settings-status" class="muted" role="status"></p>
+        </form>
+        <p id="engine-energy-status" class="muted" role="status"></p>
+        <p id="music-clock" class="muted" role="status">Awaiting track</p>
+        <p class="muted">Kinetic sets the baseline transition duration. Expressive and its sensitivity vary that pace with musical activity. Pulse sensitivity separately controls anticipated 90–180° movements in either direction (0 disables them). All music-enabled DMX fixtures share the clock and pulse movements while wandering independently.</p>
+        <a id="preview-link" href="/preview" hidden>Open local audio preview (no hardware)</a>
+      </div>
     </section>
   </main>
   <script type="module" src="/app.js"></script>

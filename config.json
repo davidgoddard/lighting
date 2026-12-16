@@ -39,9 +39,14 @@
     "fadeDownSeconds": 3
   },
   "music": {
-    "avDelayMs": 0,
+    "avDelayMs": 2095,
     "colourTransitionSeconds": 3,
-    "loudnessSmoothingSeconds": 0.8
+    "loudnessSmoothingSeconds": 0.8,
+    "energySource": "track",
+    "kineticEnergy": 50,
+    "expressiveEnergy": 50,
+    "expressiveSensitivity": 1,
+    "pulseSensitivity": 2
   },
   "webPort": 8080,
   "usb": {
@@ -305,5 +310,6 @@
         "baseHue": 239
       }
     }
-  ]
+  ],
+  "tangoAudioEngine": "/Users/david/Downloads/tango-audio-engine-0.52.0-aarch64-apple-darwin (1)/tango-audio-engine"
 }

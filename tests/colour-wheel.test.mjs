@@ -7,7 +7,6 @@ const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'
 const setHue = source.match(/function setHue\([^]*?\n}/)[0];
 const scheduleStaticUpdate = source.match(/function scheduleStaticUpdate\([^]*?\n}/)[0];
 const syncWheelToSelection = source.match(/function syncWheelToSelection\([^]*?\n}/)[0];
-const renderEnergyVsMedian = source.match(/function renderEnergyVsMedian\([^]*?\n}/)[0];
 
 test('moving the main colour wheel applies a static hold even in audio response mode', () => {
   let scheduled = 0;
@@ -36,7 +35,7 @@ test('a wheel update does not rebuild controls and discard the pending audio-off
   assert.match(scheduleStaticUpdate, /updateFixtureCard\(fixture\)/);
 });
 
-test('watching one audio-responsive light puts its rendered hue on the wheel without changing its base', () => {
+test('watching one audio-responsive light puts its rendered hue on the wheel without sending a static request', () => {
   const calls = [];
   const fixture = { hue: 287, colourResponse: { mode: 'audio', baseHue: 42 } };
   const context = vm.createContext({
@@ -48,19 +47,34 @@ test('watching one audio-responsive light puts its rendered hue on the wheel wit
   });
   vm.runInContext(syncWheelToSelection, context);
   context.syncWheelToSelection(true);
-  assert.deepEqual(calls, [[287, false, false]]);
+  assert.deepEqual(calls, [[287]]);
 });
 
-test('audio energy readout is signed relative to the selected range median', () => {
-  const energyReadout = { hidden: true };
-  const energyVsMedian = {};
-  const context = vm.createContext({ energyReadout, energyVsMedian });
-  vm.runInContext(renderEnergyVsMedian, context);
-  context.renderEnergyVsMedian({ colourResponse: { mode: 'audio' }, energyVsMedian: 10.4 });
-  assert.equal(energyReadout.hidden, false);
-  assert.equal(energyVsMedian.value, '+10%');
-  context.renderEnergyVsMedian({ colourResponse: { mode: 'audio' }, energyVsMedian: -19.6 });
-  assert.equal(energyVsMedian.value, '−20%');
-  context.renderEnergyVsMedian({ colourResponse: { mode: 'off' }, energyVsMedian: 5 });
-  assert.equal(energyReadout.hidden, true);
+test('mixed selection requires an explicit response choice', () => {
+  const inputs = [{value:'off',checked:false},{value:'audio',checked:true}];
+  const fixtures = [{id:'a',colourResponse:{mode:'off'}},{id:'b',colourResponse:{mode:'audio'}},{id:'table',kind:'bridge'}];
+  let ids=['a','b'];
+  const colourResponse={dataset:{},querySelectorAll:()=>inputs};
+  const applyResponseButton={};
+  const context=vm.createContext({fixtures,selectedIds:()=>ids,colourResponse,applyResponseButton});
+  vm.runInContext(source.match(/function syncColourResponseToSelection\([^]*?\n}/)[0],context);
+  context.syncColourResponseToSelection();
+  assert.equal(colourResponse.dataset.mixed,'true');
+  assert.ok(inputs.every(i=>!i.checked));
+  assert.equal(applyResponseButton.disabled,true);
+  ids=['b']; context.syncColourResponseToSelection();
+  assert.equal(inputs[1].checked,true);
+  assert.equal(applyResponseButton.disabled,false);
+  ids=['table']; context.syncColourResponseToSelection();
+  assert.equal(colourResponse.disabled,true);
+});
+
+ test('retired controls are absent from dashboard and preview, cortina apply is separate',()=>{
+  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+  const preview=readFileSync(new URL('../public/preview.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/id="(?:music-director|colour-response-band|colour-response-direction|colour-response-swatch|energy-readout)"/);
+  assert.doesNotMatch(preview,/id="mode"/);
+  assert.match(html,/id="apply-response"/);
+  const responseHandler=source.slice(source.indexOf('applyResponseButton.addEventListener'),source.indexOf('applySelectionSettingsButton.addEventListener'));
+  assert.doesNotMatch(responseHandler,/lights-up-colour/);
 });

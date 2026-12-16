@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { encodeBridgeDmx } from '../bridge-dmx.js';
+import { resolveEnergyScores } from '../musical-colour.mjs';
 
 // Exercise the real server and serial monitor with hardware replaced at their boundaries.
 const source = readFileSync(new URL('../lighting.js', import.meta.url), 'utf8')
@@ -22,7 +23,7 @@ function harness() {
   const context = vm.createContext({
     process: { argv: [], cwd: () => '/tmp' }, URL, Buffer, performance, console,
     setTimeout, clearTimeout, setInterval, clearInterval, SerialPort,
-    ReadlineParser: class {}, encodeBridgeDmx,
+    ReadlineParser: class {}, encodeBridgeDmx, resolveEnergyScores,
     readFile: async () => JSON.stringify(persistedConfig),
     writeFile: async (_path, contents) => { persistedConfig = JSON.parse(contents); },
     offsetHue: (hue, offset) => (hue + offset + 360) % 360,
@@ -42,13 +43,16 @@ function harness() {
   }};
 }
 
-test('colour response mode and base hue persist and restore per fixture', async () => {
+test('only music response mode persists; legacy hue, direction and band migrate away', async () => {
   const h = harness();
-  const sourceConfig = JSON.parse(readFileSync(new URL('../config.json', import.meta.url)));
-  const untouchedResponse = { direction: 'counterclockwise',
-    ...(sourceConfig.fixtures[1].colourResponse ?? {mode:'off', band:'all', baseHue:0}) };
+  const sourceConfig = JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url)));
+  const untouchedResponse = { mode: sourceConfig.fixtures[1].colourResponse?.mode ?? 'off' };
+  sourceConfig.fixtures[0].colourResponse = { mode:'audio', band:'vu', direction:'clockwise', baseHue:123 };
+  sourceConfig.music.director = 'loudness';
   h.setPersistedConfig(sourceConfig);
   const config = h.api.validateConfig(sourceConfig);
+  assert.deepEqual(JSON.parse(JSON.stringify(config.fixtures[0].colourResponse)), {mode:"audio"});
+  assert.equal(config.music.director, undefined);
   const states = config.fixtures.slice(0, 2).map(fixture => h.api.createFixtureState(config, fixture, 0));
   const mode = h.api.createModeState(config, 0);
   const externalMaster = { tableLeader: () => null, tableFixture: () => [] };
@@ -60,21 +64,21 @@ test('colour response mode and base hue persist and restore per fixture', async 
   });
   assert.equal(changed.status, 200);
   assert.deepEqual(changed.result.assignment,
-    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
+    {mode:'audio'});
   assert.deepEqual(h.persistedConfig().fixtures[0].colourResponse,
-    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
+    {mode:'audio'});
 
   const restarted = h.api.validateConfig(h.persistedConfig());
   const restoredState = h.api.createFixtureState(config, restarted.fixtures[0], 0);
   assert.deepEqual(JSON.parse(JSON.stringify(restoredState.colourResponse)),
-    {mode:'audio', band:'bass', direction:'clockwise', baseHue:5});
+    {mode:'audio'});
   assert.deepEqual(JSON.parse(JSON.stringify(restarted.fixtures[1].colourResponse)),
     untouchedResponse);
 });
 
 test('loudness smoothing is validated and survives partial music setting updates', async () => {
   const h = harness();
-  const sourceConfig = JSON.parse(readFileSync(new URL('../config.json', import.meta.url)));
+  const sourceConfig = JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url)));
   h.setPersistedConfig(sourceConfig);
   const config = h.api.validateConfig(sourceConfig);
   const states = config.fixtures.slice(0, 1).map(fixture => h.api.createFixtureState(config, fixture, 0));
@@ -82,17 +86,34 @@ test('loudness smoothing is validated and survives partial music setting updates
     { tableLeader: () => null, tableFixture: () => [] });
   const changed = await h.request('/api/music', { avDelayMs: 275 });
   assert.equal(changed.status, 200);
-  assert.equal(changed.result.music.loudnessSmoothingSeconds, 1.2);
+  assert.equal(changed.result.music.loudnessSmoothingSeconds, sourceConfig.music.loudnessSmoothingSeconds ?? 1.2);
   assert.equal(changed.result.music.colourTransitionSeconds, 3);
-  assert.equal(h.persistedConfig().music.loudnessSmoothingSeconds, 1.2);
+  assert.equal(h.persistedConfig().music.loudnessSmoothingSeconds, sourceConfig.music.loudnessSmoothingSeconds ?? 1.2);
   assert.throws(() => h.api.validateConfig({ ...sourceConfig,
     music: { ...sourceConfig.music, loudnessSmoothingSeconds: 10.1 } }),
   /loudnessSmoothingSeconds/);
 });
 
+test('pulse sensitivity persists independently and validates bounds', async () => {
+  const h=harness();
+  const sourceConfig=JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url)));
+  h.setPersistedConfig(sourceConfig);
+  const config=h.api.validateConfig(sourceConfig);
+  assert.equal(config.music.pulseSensitivity,2);
+  const states=config.fixtures.slice(0,1).map(f=>h.api.createFixtureState(config,f,0));
+  h.api.createWebServer(config,states,h.api.createModeState(config,0),{}, {tableLeader:()=>null,tableFixture:()=>[]});
+  const changed=await h.request('/api/music',{pulseSensitivity:0,expressiveSensitivity:1.5});
+  assert.equal(changed.status,200);
+  assert.equal(changed.result.music.pulseSensitivity,0);
+  const again=await h.request('/api/music',{expressiveSensitivity:.5});
+  assert.equal(again.result.music.pulseSensitivity,0);
+  assert.equal(h.api.validateConfig(h.persistedConfig()).music.pulseSensitivity,0);
+  assert.throws(()=>h.api.validateConfig({...sourceConfig,music:{pulseSensitivity:2.1}}),/pulseSensitivity/);
+});
+
 test('bridge-only commands, mixed selection validation, and disconnection', async () => {
   const h = harness();
-  const config = { ...JSON.parse(readFileSync(new URL('../config.json', import.meta.url))), externalMaster: {enabled:true, vendorId:0x1a86, baudRate:115200, scanSeconds:5} };
+  const config = { ...JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))), externalMaster: {enabled:true, vendorId:0x1a86, baudRate:115200, scanSeconds:5} };
   const mode = {name:'individual', masterTransition:{fromHue:0, toHue:0, startedAt:performance.now(), durationMs:1000}};
   const monitor = h.api.createExternalMasterMonitor(config, [], mode);
   await new Promise(resolve => setImmediate(resolve));
@@ -127,7 +148,7 @@ test('bridge-only commands, mixed selection validation, and disconnection', asyn
 
 test('combined bridge shares USB for DMX and table control, gates legacy firmware, and rejects stale connections', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const monitor = h.api.createExternalMasterMonitor(config, [], h.api.createModeState(config, 0));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(monitor.openDmxTransport(), null);
@@ -149,7 +170,7 @@ test('combined bridge shares USB for DMX and table control, gates legacy firmwar
 
 test('mixed pairs follow a DMX leader, support control from either member, and unpair cleanly', async () => {
   const h = harness();
-  const config = { ...JSON.parse(readFileSync(new URL('../config.json', import.meta.url))), externalMaster: {enabled:true, vendorId:0x1a86, baudRate:115200, scanSeconds:5} };
+  const config = { ...JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))), externalMaster: {enabled:true, vendorId:0x1a86, baudRate:115200, scanSeconds:5} };
   const now = performance.now();
   const mode = {name:'individual', masterTransition:{fromHue:0,toHue:0,startedAt:now,durationMs:1000}};
   const states = ['a','b','c'].map((id, i) => ({fixture:{id,name:id,address:i+1}, staticHue:30+i*60, pairLeaderId:null,
@@ -198,7 +219,7 @@ test('mixed pairs follow a DMX leader, support control from either member, and u
 
 test('table music master rate-limits destinations, handles kicks and returns to autonomous mode', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const mode = h.api.createModeState(config, 0); mode.name = 'master';
   const monitor = h.api.createExternalMasterMonitor(config, [], mode);
   await new Promise(resolve => setImmediate(resolve));
@@ -229,7 +250,7 @@ test('table music master rate-limits destinations, handles kicks and returns to 
 
 test('table master follows the colour rendered by the per-light audio controller', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = config.fixtures.slice(0, 2).map(fixture => h.api.createFixtureState(config, fixture, 0));
   states[0].colourResponse = {mode:'audio',band:'all',baseHue:0};
   const mode = h.api.createModeState(config, 0);
@@ -249,7 +270,7 @@ test('table master follows the colour rendered by the per-light audio controller
 
 test('audio colour enters and exits through a shortest-path crossfade', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = [h.api.createFixtureState(config, config.fixtures[0], 0)];
   states[0].colourResponse = {mode:'audio',band:'all',direction:'counterclockwise',baseHue:0};
   states[0].transition = {fromHue:350,toHue:350,startedAt:0,durationMs:1000};
@@ -268,7 +289,7 @@ test('audio colour enters and exits through a shortest-path crossfade', () => {
 
 test('music master mode gives every automatic DMX fixture one shared trajectory', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = config.fixtures.slice(0, 3).map((fixture, index) => {
     const state = h.api.createFixtureState(config, fixture, 0);
     state.transition = {fromHue:index * 90,toHue:index * 90 + 30,startedAt:0,durationMs:10000};
@@ -285,7 +306,7 @@ test('music master mode gives every automatic DMX fixture one shared trajectory'
 
 test('master entry and exit use protected subtle blend periods', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = config.fixtures.slice(0, 3).map((fixture, index) => {
     const state = h.api.createFixtureState(config, fixture, 0);
     state.transition = {fromHue:index * 80,toHue:index * 80 + 30,startedAt:0,durationMs:10000};
@@ -322,7 +343,7 @@ test('master entry and exit use protected subtle blend periods', () => {
 
 test('paired DMX renders changing ESP master colours after releasing a static hold', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const now = performance.now();
   const states = [h.api.createFixtureState(config, config.fixtures[0], now)];
   const id = states[0].fixture.id;
@@ -356,7 +377,7 @@ test('paired DMX renders changing ESP master colours after releasing a static ho
 
 test('music timing advances smooth independent DMX hues without moving static fixtures', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const now = 1000;
   const states = config.fixtures.slice(0, 2).map(fixture => h.api.createFixtureState(config, fixture, now));
   states[0].transition = {fromHue: 10, toHue: 130, startedAt: now, durationMs: 30000};
@@ -382,7 +403,7 @@ test('music timing advances smooth independent DMX hues without moving static fi
 
 test('changing musical duration preserves hue continuity and forward progress', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const state = h.api.createFixtureState(config, config.fixtures[0], 0);
   state.transition = {fromHue:355,toHue:370,startedAt:0,durationMs:10000};
   const mode = h.api.createModeState(config, 0); mode.name='individual';
@@ -401,7 +422,7 @@ test('changing musical duration preserves hue continuity and forward progress', 
 
 test('strong kick commits to a fresh rapid target until the transition completes', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const state = h.api.createFixtureState(config, config.fixtures[0], 0);
   state.transition = {fromHue:0,toHue:20,startedAt:0,durationMs:20000};
   const mode = h.api.createModeState(config, 0); mode.name = 'individual';
@@ -419,7 +440,7 @@ test('strong kick commits to a fresh rapid target until the transition completes
 
 test('state exposes the final RGB used by web emulation', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = [h.api.createFixtureState(config, config.fixtures[0], 0)];
   const mode = h.api.createModeState(config, 0);
   const controls = {masterBrightness:255, mode, musicIntent:{brightness:.4,saturation:1,influence:1,accent:null}};
@@ -430,7 +451,7 @@ test('state exposes the final RGB used by web emulation', async () => {
 
 test('strong drama completes several deterministic colour destinations in twenty seconds', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const state = h.api.createFixtureState(config, config.fixtures[0], 0);
   state.transition = {fromHue:0,toHue:90,startedAt:0,durationMs:30000};
   const mode = h.api.createModeState(config, 0); mode.name='individual';
@@ -449,7 +470,7 @@ test('strong drama completes several deterministic colour destinations in twenty
 
 test('music hue driving follows playback readiness even while table master mode is active', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const mode = h.api.createModeState(config, 0);
   config.music.enabled = true;
   assert.equal(h.api.musicCanDriveHue(config, mode, 'PAUSED'), false);
@@ -459,7 +480,7 @@ test('music hue driving follows playback readiness even while table master mode 
 
 test('calibration pulse overrides every DMX fixture with one full-brightness colour', () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const states = config.fixtures.map(fixture => h.api.createFixtureState(config, fixture, 0));
   const controls = {
     masterBrightness: 32,
@@ -494,7 +515,7 @@ test('calibration pulse overrides every DMX fixture with one full-brightness col
 
 test('combined bridge shares USB for DMX and table control, gates legacy firmware, and rejects stale connections', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const monitor = h.api.createExternalMasterMonitor(config, [], h.api.createModeState(config, 0));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(monitor.openDmxTransport(), null);
@@ -516,7 +537,7 @@ test('combined bridge shares USB for DMX and table control, gates legacy firmwar
 
 test('lights-up state retains full fade level and cortina RGB after the fade finishes', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   const now = performance.now();
   const mode = h.api.createModeState(config, now);
   const fixture = config.fixtures[0];
@@ -537,7 +558,7 @@ test('lights-up state retains full fade level and cortina RGB after the fade fin
 
 test('cortina output to DMX and the table bridge waits for the configured AV delay', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   config.music.avDelayMs = 30;
   const mode = h.api.createModeState(config, performance.now());
   const monitor = h.api.createExternalMasterMonitor(config, [], mode);
@@ -559,7 +580,7 @@ test('cortina output to DMX and the table bridge waits for the configured AV del
 
 test('the web-page cortina switch bypasses AV delay as a live override', async () => {
   const h = harness();
-  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.json', import.meta.url))));
+  const config = h.api.validateConfig(JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url))));
   config.music.avDelayMs = 5000;
   const mode = h.api.createModeState(config, performance.now());
   const monitor = h.api.createExternalMasterMonitor(config, [], mode);

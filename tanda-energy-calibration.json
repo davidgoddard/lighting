@@ -1,0 +1,189 @@
+{
+  "format": "tanda-energy-fixed-calibration",
+  "formatVersion": 1,
+  "algorithm": {
+    "name": "engine-dual-v1",
+    "diagnosticSchemaVersion": 1,
+    "engineVersion": "0.52.0",
+    "modelVersion": "050-native-candidate-1",
+    "enginePolicy": "cap-5",
+    "engineCandidate": "math-fusion",
+    "minimumPowerLength": 133
+  },
+  "provenance": {
+    "population": "fixed existing Tanda Forge music collection",
+    "populationSize": 3621,
+    "calibratedAt": "2026-12-15T15:16:18.774Z",
+    "extractedAt": "2026-12-16T16:24:49.079Z",
+    "source": "Reconstructed from persisted whole-track Tango Audio Engine diagnostic responses using the Tanda Forge production engine-dual-v1 scorer."
+  },
+  "input": {
+    "required": [
+      "schema",
+      "engineVersion",
+      "modelVersion",
+      "policy",
+      "candidate",
+      "reportedBpm",
+      "diagnostics.observable",
+      "diagnostics.acousticOK",
+      "diagnostics.power"
+    ],
+    "invalidResponse": "return null",
+    "missingReportedBpm": 90,
+    "missingOrNonFiniteFeature": "return null"
+  },
+  "featureNormalisation": {
+    "method": "robust-z",
+    "centre": "median",
+    "deviation": "1.4826 * median absolute deviation",
+    "zeroDeviationFallback": 1,
+    "clip": [
+      -3,
+      3
+    ]
+  },
+  "tempo": {
+    "dimension": "kinetic",
+    "responseField": "reportedBpm",
+    "fallbackBpm": 90,
+    "centreBpm": 90,
+    "divisor": 25,
+    "clip": [
+      -2,
+      2
+    ],
+    "weight": 0.08
+  },
+  "dimensions": {
+    "kinetic": {
+      "features": [
+        {
+          "name": "power.pulseExcessOn.mean",
+          "index": 83,
+          "weight": 0.38,
+          "centre": 0.32449543445562296,
+          "mad": 0.029350929811875037,
+          "spread": 0.043515688539085925
+        },
+        {
+          "name": "power.repeat.mean",
+          "index": 89,
+          "weight": 0.27,
+          "centre": 0.7503023590890966,
+          "mad": 0.04855513392248656,
+          "spread": 0.07198784155347857
+        },
+        {
+          "name": "power.anticipation.mean",
+          "index": 4,
+          "weight": 0.17,
+          "centre": 0.24070736163241152,
+          "mad": 0.012542061785277392,
+          "spread": 0.01859486080285226
+        },
+        {
+          "name": "power.bassPulseModulation.mean",
+          "index": 26,
+          "weight": 0.1,
+          "centre": 0.8805803465681493,
+          "mad": 0.04162996167759603,
+          "spread": 0.061720581183203865
+        }
+      ],
+      "rawScale": {
+        "centre": -0.08611953746171835,
+        "mad": 0.3140827210208271,
+        "spread": 0.46565904218547827
+      }
+    },
+    "expressive": {
+      "features": [
+        {
+          "name": "power.activitySpread",
+          "index": 3,
+          "weight": 0.28,
+          "centre": 0.7219336694089203,
+          "mad": 0.151185593354077,
+          "spread": 0.22414776070675455
+        },
+        {
+          "name": "power.beatCv.mean",
+          "index": 35,
+          "weight": 0.18,
+          "centre": 0.6458340521641731,
+          "mad": 0.1061378158625157,
+          "spread": 0.15735992579776575
+        },
+        {
+          "name": "power.bassCv.mean",
+          "index": 17,
+          "weight": 0.12,
+          "centre": 0.9174792188520329,
+          "mad": 0.12606009622961845,
+          "spread": 0.1868966986700323
+        },
+        {
+          "name": "power.periodVariation",
+          "index": 82,
+          "weight": 0.12,
+          "centre": 0.36666628304786025,
+          "mad": 0.06350451277566377,
+          "spread": 0.09415179064119909
+        },
+        {
+          "name": "power.pulseModulation.range",
+          "transform": "p90-minus-p10",
+          "p90Index": 88,
+          "p10Index": 87,
+          "weight": 0.1,
+          "centre": 0.30034823499020114,
+          "mad": 0.06313419876786819,
+          "spread": 0.09360276309324136
+        },
+        {
+          "name": "power.anticipation.range",
+          "transform": "p90-minus-p10",
+          "p90Index": 6,
+          "p10Index": 5,
+          "weight": 0.08,
+          "centre": 0.14507063797551908,
+          "mad": 0.042565798356863804,
+          "spread": 0.06310805264388628
+        },
+        {
+          "name": "power.repeat.range",
+          "transform": "p90-minus-p10",
+          "p90Index": 91,
+          "p10Index": 90,
+          "weight": 0.07,
+          "centre": 0.28817414094146654,
+          "mad": 0.07861080125670938,
+          "spread": 0.11654837394319732
+        },
+        {
+          "name": "power.tripleContrast.mean",
+          "index": 130,
+          "weight": 0.05,
+          "centre": -0.08622558626342737,
+          "mad": 0.026080309231328924,
+          "spread": 0.03866666646636826
+        }
+      ],
+      "rawScale": {
+        "centre": 0.04021206235642696,
+        "mad": 0.3432141870461693,
+        "spread": 0.5088493537146506
+      }
+    }
+  },
+  "finalScaling": {
+    "formula": "clamp(50 + 20 * (raw - centre) / spread, 0, 100)",
+    "midpoint": 50,
+    "multiplier": 20,
+    "clip": [
+      0,
+      100
+    ]
+  }
+}

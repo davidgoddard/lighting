@@ -56,9 +56,7 @@ When Tanda Forge plays a normal track on its main output, it sends playback
 snapshots to `POST /api/playback`. Lighting analyses the whole track once and
 uses the current playback position to evaluate the selected response for each
 light. A fixture can continue ordinary ambient wandering or derive its colour
-from full-range loudness, a frequency band, or a VU-style level meter. These
-assignments are independent per fixture and can also be applied to a selected
-group or pair.
+from Musical Wander. These assignments are independent per fixture and can also be applied to a selected group or pair. See [Musical Wander](MUSICAL-WANDER.md) for controls and [Tango Audio Engine](ENGINE-ENERGY.md) for automatic energy scores.
 
 When playback is paused, unavailable or between tracks, audio response becomes
 inactive and the fixture's ordinary automatic wandering is shown again. The
@@ -72,7 +70,7 @@ seconds by default). The handoff follows the shortest path around the colour
 wheel, preventing a sudden jump when analysis becomes ready, playback stops,
 or a song ends.
 
-### How the analysis works (no trained model)
+### How Lighting’s local DSP works
 
 FFmpeg decodes a mono 11,025 Hz signal in a worker thread. A 2,048-point
 windowed FFT is evaluated every 512 samples (about 46 ms). Noise-floor-adjusted
@@ -93,55 +91,34 @@ In particular, `harmony` is a chroma-change descriptor, not a chord
 transcription, and `accent` is a locally prominent onset, not proof of a
 musical downbeat. Historical noise and unusual recordings can affect results.
 
-### Per-light colour-response modes
+### Per-light colour response
 
-Select one or more lights, choose a mode in **Automatic colour response**, and
-press **Apply to selected**. Audio response is rendered only while a normal
-track has a ready analysis and the fixture is automatic; a manually held static
-colour remains static. The modes are:
+Select one or more lights, choose **Ordinary wander** or **Follow music**, and
+press **Apply operation**. Music-enabled fixtures follow independent, seeded
+random colour journeys with a shared activity-driven clock. Kinetic energy
+sets the baseline transition duration. Expressive energy and expressive
+sensitivity vary the pace within the recording. Pulse sensitivity independently
+controls exceptional onsets: selected attacks cause a random 90–180° movement
+in either direction, arriving on the attack over the preceding 350 ms.
 
-| Setting | Operation |
-| --- | --- |
-| **Audio off** | Uses ordinary slow random colour wandering. This is the standalone/default behavior. |
-| **All** | Maps the whole-track loudness trace around the colour wheel. The chosen base colour occurs at the track's minimum, median and maximum loudness, with a complete reverse wheel between each pair of anchors. |
-| **Bass** | Uses energy below 250 Hz and applies the same loudness-to-colour mapping around the chosen base colour. |
-| **Middle** | Uses energy from 250 Hz to 2 kHz around the chosen base colour. |
-| **Treble** | Uses energy above 2 kHz around the chosen base colour. |
-| **VU** | Uses the unsmoothed short-time audio level as a classic meter: green at low level through yellow to red at peak level. Attack is smoothed over roughly 0.18 seconds and release decays over roughly 0.9 seconds. The base-colour choice is not used in this mode. |
+The optional Tango Audio Engine supplies whole-track scores when Tanda Forge
+has not supplied them. Lighting uses a fixed aggregate reference calibration;
+it never needs to read the Tanda Forge database. See [engine setup](ENGINE-ENERGY.md).
 
-All, Bass, Middle and Treble deliberately use smoothed traces so that their
-colours flow rather than flicker. VU uses a separate unsmoothed trace so that
-musical attacks remain visible. Levels are normalized to the current recording,
-so the available colour range is useful for both quiet and loudly mastered
-tracks; it is not an absolute sound-pressure meter or a live microphone input.
-
-The full-range and band traces use a centred Gaussian whose standard deviation
-is configured by `music.loudnessSmoothingSeconds` (`1.2` by default). Because
-the kernel is centred, it incorporates future samples out to approximately
-three times that value; the default therefore has a diminishing forward reach
-of about 3.6 seconds. Lower values make the response more immediate and shorten
-the apparent look-ahead; higher values anticipate over a longer interval and
-produce broader, slower colour movement. `0` effectively disables this
-smoothing. The setting is used during track analysis, so restart Lighting and
-reload the track after changing it.
-
-The chosen mode, frequency band and base hue are saved per fixture in the
-active `config.json` and restored when Lighting restarts. Applying a setting to
-a pair updates the whole pair so its behavior remains consistent if it is later
-unpaired. Changing the selection shows the common assignment when all selected
-leaders agree; a mixed selection is marked as mixed until a new setting is
-applied.
+The obsolete base hue, energy direction, frequency-band and VU controls have
+been retired. Legacy configuration is accepted; an existing audio-enabled
+fixture follows music. Manual colour holds, pairing, cortina and master
+brightness retain priority.
 
 ### Track handoff and event priority
 
 ![Music, silence, cortina and next-track handoff](docs/images/track-handoff.svg)
 
-- **Normal track:** each automatic fixture uses its saved Audio off, All,
-  Bass, Middle, Treble or VU assignment, while static overrides remain untouched.
+- **Normal track:** each automatic fixture uses its saved Ordinary wander or Follow music assignment, while static overrides remain untouched.
 - **End / pause / unavailable analysis:** audio response becomes inactive and
   the underlying slow wandering is displayed again.
 - **Next track:** Lighting analyses the new recording and evaluates each saved
-  per-light response against that track's own loudness range.
+  musical journey against that track's activity and pulse timings.
 - **Cortina:** Tanda Forge sends the separate lights-up notification, which
   takes priority over wandering and music cues. Each DMX fixture fades to its
   saved `lightsUpColour` (which may be different for every light). This brighter,
@@ -186,12 +163,14 @@ Requirements:
 - A supported USB DMX adapter for DMX fixtures (optional for table-light control).
 - A valid `config.json` with non-overlapping fixture addresses.
 
-Install and start:
+For a new installation only, copy `config.example.json` to `config.json` and edit it for your fixtures and adapters. When upgrading, retain the existing `config.json`. Install and start:
 
 ```sh
-npm install
+npm ci
 npm start
 ```
+
+For automatic whole-track energy, configure the optional engine as described in [ENGINE-ENERGY.md](ENGINE-ENERGY.md). FFmpeg is required for music analysis. For a hardware-free local audio preview, run `npm run preview` and open `http://localhost:8080/preview`.
 
 To use a different configuration file:
 
@@ -223,11 +202,7 @@ The page provides:
   whether it is supplying master or wandering targets.
 - **Fixture selection** and **Select all**.
 - A **colour wheel**. Moving it holds the selected fixtures at a static hue.
-  When exactly one audio-responsive light (or one paired group) is selected,
-  the wheel follows its live rendered hue without changing the stored base
-  colour shown in the settings below. A right-aligned readout above the wheel
-  shows its current energy as percentage points above or below the analysed
-  median for that light's selected audio range.
+  The wheel follows the live rendered hue when one light or paired group is selected.
 - **Resume wandering**, which removes the static override from the selection.
 - **Pair / add**, which makes selected fixtures follow one leader, and
   **Unpair**, which detaches selected members.
@@ -237,17 +212,10 @@ The page provides:
 - **Master brightness**, which affects every fixture in every mode. Fixtures
   with a brightness/dimmer channel receive this value directly; RGB-only
   fixtures have their RGB values scaled.
-- **Automatic colour response**, which assigns Audio off, All, Bass, Middle,
-  Treble or VU to the selected fixtures. For All and the three frequency bands,
-  choose the base colour and whether increasing energy travels clockwise or
-  counter-clockwise from that colour before pressing **Apply to selected**. The
-  direction is saved separately for each fixture, so lights can react to the
-  same audio range in opposite directions around the wheel regardless of their
-  chosen base colours.
-  VU always runs from green through yellow to red and therefore ignores the
-  base colour and direction.
-- A single **Apply to selection** button beneath these settings saves both the
-  chosen operation and cortina colour to every selected DMX fixture.
+- **Automatic colour response**: Ordinary wander or Follow music. Apply the
+  operation to selected fixtures separately from **Apply cortina colour**.
+- **Music-responsive colour**: energy source, kinetic and expressive manual
+  scores, expressive sensitivity and pulse sensitivity.
 
 Cortina colour is applied to **every explicitly selected DMX fixture** (paired
 or not), without changing its pairing or wandering settings. The picker keeps
@@ -630,10 +598,7 @@ their held colour. Pair followers use their leader's assignment. Lights up,
 cortina colour and master brightness are applied after the normal or audio
 colour has been selected, so those controls retain priority.
 
-Changing a fixture's response rebuilds the lightweight colour mapping from the
-already analysed profile. A newly added analysis trace, such as the unsmoothed
-VU trace, requires restarting Lighting and reloading the track once; subsequent
-mode changes do not decode the audio again.
+Changing a fixture's response or energy settings rebuilds the colour journey from the already analysed profile. A change can cause a one-off colour change; subsequent settings changes do not decode the audio again.
 
 ### Diagnosing lights that go dark after Lights Up
 

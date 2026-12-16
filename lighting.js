@@ -1,16 +1,23 @@
 import { encodeBridgeDmx } from "./bridge-dmx.js";
 import { createDmxOutputs, findOpenDmxPort } from "./dmx-outputs.js";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, basename } from "node:path";
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { Transform } from "node:stream";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import process from "node:process";
-import { ReadlineParser } from "@serialport/parser-readline";
-import { SerialPort } from "serialport";
-import usb from "usb";
+import { ReadlineParser, SerialPort, usb } from "./hardware-loader.mjs";
 import { createAudioAnalyser } from "./audio-analysis.js";
 import { PlaybackCoordinator } from "./playback-integration.js";
-import { createLoudnessColourDirector } from "./loudness-colour.mjs";
+import { createEngineEnergy } from "./engine-energy.mjs";
+import { createMusicalColourDirector, resolveEnergyScores } from "./musical-colour.mjs";
 
 const argumentsList = process.argv.slice(2);
+const previewMode = argumentsList.includes("--preview");
+let previewDirectory;
 const diagnosticMode = argumentsList.includes("--diagnose");
 const configArgument = argumentsList.find(argument => !argument.startsWith("--"));
 const CONFIG_PATH = new URL(configArgument ?? "./config.json", `file://${process.cwd()}/`);
@@ -36,23 +43,24 @@ function validateMusicConfig(source = {}) {
   if (!Number.isFinite(loudnessSmoothingSeconds) || loudnessSmoothingSeconds < 0 || loudnessSmoothingSeconds > 10) {
     fail("music.loudnessSmoothingSeconds must be from 0 to 10");
   }
-  return { avDelayMs, colourTransitionSeconds, loudnessSmoothingSeconds };
+  const energySource = source.energySource ?? "track";
+  if (!["track", "local", "manual"].includes(energySource)) fail("Invalid music.energySource");
+  const kineticEnergy = Number(source.kineticEnergy ?? 50);
+  const expressiveEnergy = Number(source.expressiveEnergy ?? 50);
+  const expressiveSensitivity = Number(source.expressiveSensitivity ?? 1);
+  const pulseSensitivity = Number(source.pulseSensitivity ?? 2);
+  for (const [name, value, max] of [["kineticEnergy", kineticEnergy, 100], ["expressiveEnergy", expressiveEnergy, 100], ["expressiveSensitivity", expressiveSensitivity, 2], ["pulseSensitivity", pulseSensitivity, 2]]) {
+    if (!Number.isFinite(value) || value < 0 || value > max) fail(`music.${name} must be from 0 to ${max}`);
+  }
+  return { avDelayMs, colourTransitionSeconds, loudnessSmoothingSeconds, energySource, kineticEnergy, expressiveEnergy, expressiveSensitivity, pulseSensitivity };
 }
 
 function validateColourResponse(source = {}, name = "colourResponse") {
   const mode = source.mode ?? "off";
-  const band = source.band ?? "all";
-  const direction = source.direction ?? "counterclockwise";
-  const baseHue = Number(source.baseHue ?? 0);
   if (!["off", "audio"].includes(mode)) fail(`${name}.mode must be off or audio`);
-  if (!["all", "bass", "middle", "treble", "vu"].includes(band)) {
-    fail(`${name}.band must be all, bass, middle, treble, or vu`);
-  }
-  if (!["clockwise", "counterclockwise"].includes(direction)) {
-    fail(`${name}.direction must be clockwise or counterclockwise`);
-  }
-  if (!Number.isFinite(baseHue)) fail(`${name}.baseHue must be a number`);
-  return { mode, band, direction, baseHue: ((baseHue % 360) + 360) % 360 };
+  // Legacy baseHue, direction and band are intentionally ignored. Audio mode
+  // now always means the musical-wander director, including former VU fixtures.
+  return { mode };
 }
 
 function integer(value, name, min, max) {
@@ -357,7 +365,7 @@ function selectPairLeaders(states, fixtureIds) {
 function copyCurrentBehaviour(config, mode, source, target, now) {
   const hue = source.staticHue ?? transitionHue(source.transition, now);
   target.staticHue = source.staticHue;
-  target.colourResponse = { ...(source.colourResponse ?? { mode: "off", band: "all", direction: "counterclockwise", baseHue: 0 }) };
+  target.colourResponse = { ...(source.colourResponse ?? { mode: "off" }) };
   if (source.staticHue !== null) return;
   if (mode.name === "master") {
     const remaining = Math.max(
@@ -1244,7 +1252,8 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
     ["/style.css", ["style.css", "text/css; charset=utf-8"]],
     ["/calibrate", ["calibrate.html", "text/html; charset=utf-8"]],
     ["/calibrate.js", ["calibrate.js", "text/javascript; charset=utf-8"]],
-    ["/calibrate.css", ["calibrate.css", "text/css; charset=utf-8"]]
+    ["/calibrate.css", ["calibrate.css", "text/css; charset=utf-8"]],
+    ...(previewMode ? [["/preview", ["preview.html", "text/html; charset=utf-8"]], ["/preview.js", ["preview.js", "text/javascript; charset=utf-8"]]] : [])
   ]);
   const server = createServer(async (request, response) => {
     try {
@@ -1284,6 +1293,7 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
           lightsUpLastCommand: mode.lightsUpLastCommand,
           music: {
             config: config.music,
+            previewMode,
             status: playback.snapshot.status,
             kind: playback.snapshot.event?.kind ?? null,
             title: playback.snapshot.title,
@@ -1291,11 +1301,19 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
             analysisMs: playback.snapshot.analysisMs ?? null,
             positionSeconds: playback.position(performance.now(), config.music.avDelayMs),
             durationSeconds: playback.snapshot.event?.durationSeconds ?? null,
+            scores: resolveEnergyScores(playback.snapshot.event, config.music, controls.engineEnergy?.view(playback.snapshot.event, config.music).scores),
+            engineEnergy: controls.engineEnergy?.view(playback.snapshot.event, config.music) ?? { status: "idle", scores: null, error: null },
             director: controls.audioColourLook ? {
               hue: controls.audioColourLook.look.hue,
               normalisedMedianLoudness: controls.audioColourLook.look.normalisedMedianLoudness,
               feature: controls.audioColourLook.feature,
-              cue: controls.audioColourLook.look.cue
+              cue: controls.audioColourLook.look.cue,
+              clockSpeed: controls.audioColourLook.look.clockSpeed ?? null,
+              clockActivity: controls.audioColourLook.look.clockActivity ?? null,
+              clockActivityMedian: controls.audioColourLook.look.clockActivityMedian ?? null,
+              clockActivitySource: controls.audioColourLook.look.clockActivitySource ?? null,
+              pulse: controls.audioColourLook.look.pulse ?? null,
+              transitionRange: controls.audioColourLook.look.transitionRange ?? null
             } : null
           },
           externalMaster: {
@@ -1364,6 +1382,21 @@ function createWebServer(config, states, mode, controls, externalMaster, transpo
           return false;
         });
         json(response, 200, { up: mode.lightsUp, forwarded });
+        return;
+      }
+      if (previewMode && request.method === "POST" && url.pathname === "/api/preview-track") {
+        const origin = request.headers.origin;
+        if (origin && ![`http://localhost:${config.webPort}`, `http://127.0.0.1:${config.webPort}`].includes(origin)) fail("Preview upload requires a local page");
+        const name = basename(url.searchParams.get("name") || "track").replace(/[^a-zA-Z0-9._ -]/g,"_").slice(-120);
+        const path = join(previewDirectory, `${randomUUID()}-${name}`);
+        let size=0;
+        try {
+          await pipeline(request, new Transform({transform(chunk,encoding,callback){
+            size+=chunk.length; callback(size>100*1024*1024?new Error("Track exceeds 100 MB"):null,chunk);
+          }}), createWriteStream(path, {flags:"wx"}));
+          if (!size) fail("Empty audio file");
+          json(response,200,{path});
+        } catch(error) { await rm(path,{force:true}); throw error; }
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/playback") {
@@ -1618,8 +1651,12 @@ async function main() {
   const config = validateConfig(JSON.parse(await readFile(CONFIG_PATH, "utf8")));
   const states = config.fixtures.map(fixture => createFixtureState(config, fixture, performance.now()));
   const mode = createModeState(config, performance.now());
+  if (previewMode) {
+    config.externalMaster.enabled = false;
+    previewDirectory = await mkdtemp(join(tmpdir(), "lighting-preview-"));
+  }
   const externalMaster = createExternalMasterMonitor(config, states, mode);
-  const transport = await createTransport(config, externalMaster);
+  const transport = previewMode ? { status: { connected:false, outputs:[] }, send:async()=>false, close:async()=>{} } : await createTransport(config, externalMaster);
   console.log(
     `Lighting controller ready; ${config.fixtures.length} fixtures at ${config.fps} FPS.`
   );
@@ -1645,6 +1682,7 @@ async function main() {
   let webServer;
   const analyseAudio = createAudioAnalyser({ loudnessSmoothingSeconds: config.music.loudnessSmoothingSeconds });
   const playback = new PlaybackCoordinator({ analyse: analyseAudio });
+  const engineEnergy = createEngineEnergy({ executable: process.env.TANGO_AUDIO_ENGINE || config.tangoAudioEngine || "tango-audio-engine", ffmpeg: process.env.TANDA_FFMPEG || "ffmpeg" });
   const stop = async signal => {
     if (stopped) return;
     stopped = true;
@@ -1652,7 +1690,9 @@ async function main() {
     webServer?.close();
     webServer?.closeAllConnections?.();
     playback.cancel();
+    engineEnergy.close();
     await analyseAudio.close();
+    if (previewDirectory) await rm(previewDirectory,{recursive:true,force:true});
     try {
       const sent = await transport.send(Buffer.alloc(config.universeLength, 0));
       console.log(`\n${signal}: ${sent ? "sent blackout and stopped" : "stopped (no DMX output connected)"}.`);
@@ -1666,15 +1706,16 @@ async function main() {
   process.once("SIGINT", () => void stop("SIGINT"));
   process.once("SIGTERM", () => void stop("SIGTERM"));
 
-  const controls = { masterBrightness: config.masterBrightness, mode, audioColourLook: null, audioColourAmount: 0 };
+  const controls = { masterBrightness: config.masterBrightness, mode, audioColourLook: null, audioColourAmount: 0, engineEnergy };
   let audioProfile = null;
   let audioColourDirector = null;
   let audioDirectorRevision = -1;
+  let audioDirectorKey = null;
   let lastAudioColourLook = null;
   let lastAudioBlendAt = performance.now();
   console.log("Per-light audio colour response enabled");
   webServer = createWebServer(config, states, mode, controls, externalMaster, transport, playback);
-  webServer.listen(config.webPort, "0.0.0.0", () => {
+  webServer.listen(config.webPort, previewMode ? "127.0.0.1" : "0.0.0.0", () => {
     console.log(`Lighting controls: http://localhost:${config.webPort}`);
   });
   const frameMs = 1000 / config.fps;
@@ -1684,18 +1725,23 @@ async function main() {
     if (stopped) return;
     const now = performance.now();
     try {
+      engineEnergy.observe(playback.snapshot.event, config.music);
       const musicPosition = playback.position(now, config.music.avDelayMs);
       const blendElapsed = Math.max(0, now - lastAudioBlendAt);
       lastAudioBlendAt = now;
       // The ordinary wander clock always advances, including when paused or silent.
       updateMode(config, states, mode, now);
       if (playback.snapshot.status === "READY" && playback.snapshot.profile) {
-        if (audioProfile !== playback.snapshot.profile || audioDirectorRevision !== (controls.directorRevision ?? 0)) {
+        const scores = resolveEnergyScores(playback.snapshot.event, config.music, engineEnergy.view(playback.snapshot.event, config.music).scores);
+        const key = JSON.stringify([scores.kinetic, scores.expressive, config.music.expressiveSensitivity, config.music.pulseSensitivity, playback.snapshot.event?.path]);
+        if (audioProfile !== playback.snapshot.profile || audioDirectorRevision !== (controls.directorRevision ?? 0) || audioDirectorKey !== key) {
           audioProfile = playback.snapshot.profile;
-          const assignments = Object.fromEntries(states.filter(state => !isPairFollower(state))
-            .map(state => [state.fixture.id, state.colourResponse]));
-          audioColourDirector = createLoudnessColourDirector(audioProfile, { loudnessColourMode: "shared" },
-            states.map(state => state.fixture.id), assignments);
+          audioColourDirector = createMusicalColourDirector(audioProfile, {
+            kineticEnergy: scores.kinetic, expressiveEnergy: scores.expressive,
+            expressiveSensitivity: config.music.expressiveSensitivity, pulseSensitivity: config.music.pulseSensitivity,
+            seed: playback.snapshot.event?.path
+          }, states.map(state => state.fixture.id));
+          audioDirectorKey = key;
           audioDirectorRevision = controls.directorRevision ?? 0;
         }
         lastAudioColourLook = audioColourDirector(musicPosition, config.music);

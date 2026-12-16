@@ -70,8 +70,6 @@ h2 { margin: 0; font-size: 1rem; letter-spacing: -.01em; }
 .mode-dot { display: block; width: 32px; height: 32px; flex: 0 0 32px; margin-left: auto; border: 4px solid #fff; border-radius: 50%; background: var(--light-colour); box-shadow: 0 4px 18px #000c, 0 0 18px color-mix(in srgb, var(--light-colour) 55%, transparent); }
 
 #hue-value { min-width: 3ch; font: 600 1.35rem/1 ui-monospace, monospace; color: #cbc8be; }
-.energy-readout { width: 220px; margin: 24px auto 0; color: #89877f; font-size: .75rem; text-align: right; }
-.energy-readout output { min-width: 5ch; margin-left: 5px; color: #d8d4c9; font: 650 .9rem/1 ui-monospace, monospace; }
 .wheel { position: relative; width: 220px; height: 220px; margin: 8px auto 26px; border-radius: 50%; background: conic-gradient(red, #ff0, lime, cyan, blue, #f0f, red); cursor: grab; touch-action: none; user-select: none; box-shadow: 0 16px 40px #0008; }
 .wheel:active { cursor: grabbing; }
 .wheel::after { content: ""; position: absolute; inset: 20px; border-radius: 50%; background: #1c1c1a; box-shadow: inset 0 0 0 1px #34332f; }
@@ -95,15 +93,6 @@ h2 { margin: 0; font-size: 1rem; letter-spacing: -.01em; }
 .response-modes { display: flex; grid-column: 1 / -1; gap: 18px; }
 .response-modes label { color: #d8d4c9; font-size: .8rem; font-weight: 700; }
 .response-modes small { color: #85837c; font-weight: 500; }
-.response-field, .response-base-colour { display: grid; gap: 7px; color: #aaa79e; font-size: .75rem; font-weight: 700; }
-.response-field select { min-height: 36px; border: 1px solid #4a4842; border-radius: 8px; padding: 0 9px; color: #f4f2eb; background: #292825; }
-.response-base-colour { grid-template-columns: auto auto auto; align-items: center; justify-content: start; }
-.response-base-colour > span, .response-base-colour small { grid-column: 1 / -1; }
-.response-base-colour i { display: block; width: 28px; height: 28px; border: 2px solid #eeeae0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
-.response-base-colour output { color: #f0ecdf; font-family: ui-monospace, monospace; }
-.response-base-colour small { color: #85837c; font-weight: 500; }
-.response-base-colour.unused { opacity: .35; }
-.response-base-colour.unused small::after { content: " · not used by VU"; color: #e7b7a8; }
 .colour-response[data-mixed="true"] legend::after { content: " · mixed selection"; color: #d7b6ee; font-weight: 500; }
 .cortina-colour-control { display: grid; grid-template-columns: 1fr auto; grid-column: 1 / -1; align-items: center; gap: 12px; padding-top: 13px; border-top: 1px solid #3a3934; }
 .cortina-colour-control label { display: grid; gap: 3px; color: #d8d4c9; font-size: .82rem; font-weight: 700; }
@@ -147,3 +136,11 @@ button.secondary:disabled { opacity: .35; cursor: not-allowed; }
   .cortina-colour-control { grid-template-columns: 1fr auto; }
   .cortina-colour-control button { grid-column: 1 / -1; }
 }
+
+/* Experimental music director controls. */
+.music-experiment { grid-column: 1 / -1; width:100%; border-top:1px solid #7775; padding-top:1rem; }
+.music-experiment form { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap: .8rem 1rem; align-items:end; }
+.music-experiment label { display:flex; flex-direction:column; gap:.35rem; min-width:0; }
+.music-experiment select { max-width:100%; }
+.music-experiment output { font-variant-numeric:tabular-nums; }
+.music-experiment p { margin:.6rem 0; }
