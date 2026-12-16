@@ -43,9 +43,9 @@
     "colourTransitionSeconds": 3,
     "loudnessSmoothingSeconds": 0.8,
     "energySource": "track",
-    "kineticEnergy": 50,
-    "expressiveEnergy": 50,
-    "expressiveSensitivity": 1,
+    "kineticEnergy": 100,
+    "expressiveEnergy": 100,
+    "expressiveSensitivity": 2,
     "pulseSensitivity": 2
   },
   "webPort": 8080,

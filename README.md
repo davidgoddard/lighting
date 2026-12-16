@@ -94,12 +94,32 @@ musical downbeat. Historical noise and unusual recordings can affect results.
 ### Per-light colour response
 
 Select one or more lights, choose **Ordinary wander** or **Follow music**, and
-press **Apply operation**. Music-enabled fixtures follow independent, seeded
-random colour journeys with a shared activity-driven clock. Kinetic energy
-sets the baseline transition duration. Expressive energy and expressive
-sensitivity vary the pace within the recording. Pulse sensitivity independently
-controls exceptional onsets: selected attacks cause a random 90–180° movement
-in either direction, arriving on the attack over the preceding 350 ms.
+press **Apply operation**. Music-enabled fixtures share a gradually evolving,
+seeded colour palette with small independent variations. Ordinary palette
+moves span 35–85°. Kinetic energy sets the nominal angular rate for a 60°
+journey; ordinary target selection changes direction and distance, not the
+speed envelope. A brief half-cosine brake/restart is used only at reversals.
+Expressive energy and sensitivity vary the pace within the recording, with a
+base clock multiplier bounded by 0.12–3.5×. Sustained activity and its rise or
+fall shape musical phrases, including builds without a sharp detected event.
+Recurring selected pulses add a short, smooth momentum boost (up to 65% at
+maximum pulse sensitivity, capped at a 4× clock multiplier). Four or more
+near-equally spaced selected attacks are treated as recurring unless unusually
+strong relative to their pattern. The boost peaks near the detected attack,
+without a separate colour arrival or stop.
+Pulse sensitivity independently controls onset responses: non-recurring or
+exceptionally strong attacks cause a random 45–100° movement in either direction, easing to the new palette
+on the attack over the preceding 1.5 seconds. The ordinary journey pauses
+during this approach, arriving at zero speed. It resumes immediately through
+an activity-dependent half-cosine recovery, reaching the live musical-clock
+rate in roughly 0.55 seconds during vigorous passages, 1.25 seconds at normal
+pace, or up to 3 seconds in languid passages. There is no fixed post-accent
+hold; the initially imperceptible movement provides natural stillness.
+A new accent can smoothly interrupt an unfinished recovery.
+Accents less than 3.2 seconds apart compete for selection; stronger attacks
+are preferred. Attacks within the first 1.5 seconds are excluded so that the
+full transition can take place. This is ambient lighting, not a beat-by-beat
+light show.
 
 The optional Tango Audio Engine supplies whole-track scores when Tanda Forge
 has not supplied them. Lighting uses a fixed aggregate reference calibration;

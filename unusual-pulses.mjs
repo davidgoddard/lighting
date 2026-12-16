@@ -34,22 +34,48 @@ export function findPulseCandidates(flux, step, duration, timeOffset = 0) {
   }
   return candidates;
 }
-export function selectUnusualPulses(candidates, expressive, sensitivity=1, duration=Infinity) {
+export function selectUnusualPulses(candidates, expressive, sensitivity=1, duration=Infinity, minimumSpacing=.85) {
   const gain=Math.max(0,Math.min(2,expressive/100*sensitivity));
   if(!gain) return [];
   const minRatio=2.2-.4*gain, minContrast=4-1*gain;
   const eligible=(candidates??[]).filter(p=>Number.isFinite(p.time)&&p.time>0&&p.time<=duration&&p.ratio>=minRatio&&p.contrast>=minContrast);
   const selected=[];
   for(const p of [...eligible].sort((a,b)=>b.contrast-a.contrast||a.time-b.time)) {
-    if(selected.every(q=>Math.abs(p.time-q.time)>=.85)) selected.push(p);
+    if(selected.every(q=>Math.abs(p.time-q.time)>=minimumSpacing)) selected.push(p);
   }
   return selected.sort((a,b)=>a.time-b.time);
 }
+// Detect repeating accents after the existing salience and spacing selection.
+// Require at least four equally spaced events, not merely two nearby accents.
+// Retain an exceptional outlier even when it lands on the repeating pattern.
+export function classifyPulsePatterns(pulses) {
+  const ordered=[...pulses].sort((a,b)=>a.time-b.time);
+  const recurring=new Set();
+  for(let i=0;i+3<ordered.length;i++) {
+    const period=ordered[i+1].time-ordered[i].time;
+    if(period<1.5 || period>10) continue;
+    const tolerance=Math.max(.12,period*.035);
+    let end=i+1;
+    while(end+1<ordered.length && Math.abs(ordered[end+1].time-ordered[end].time-period)<=tolerance) end++;
+    if(end-i<3) continue;
+    const run=ordered.slice(i,end+1);
+    const typicalContrast=median(run.map(p=>p.contrast));
+    const typicalRatio=median(run.map(p=>p.ratio));
+    for(const p of run) {
+      // A much stronger attack is punctuation, even on a regular downbeat.
+      if(p.contrast>=1.65*typicalContrast && p.ratio>=1.35*typicalRatio) continue;
+      recurring.add(p);
+    }
+    i=end-1;
+  }
+  return {accents:ordered.filter(p=>!recurring.has(p)), recurring:ordered.filter(p=>recurring.has(p))};
+}
+
 // Choose one direction and (when given a range) magnitude per pulse, shared
 // by all fixtures. Precompute signed offsets so seeking and frame-rate changes
 // never re-roll the choices. A numeric angle still supports fixed motion.
-// The motion ends on the detected attack, not 350 ms after it.
-export function createPulseMotion(pulses, degrees=120, seconds=.35, random=Math.random) {
+// The motion eases to rest on the detected attack and holds the new colour.
+export function createPulseMotion(pulses, degrees=[45,100], seconds=1.8, random=Math.random, holdSeconds=1.5) {
   let total=0;
   const events=pulses.map(p=>{
     const direction=random()<.5?-1:1;
@@ -59,9 +85,9 @@ export function createPulseMotion(pulses, degrees=120, seconds=.35, random=Math.
     const advance=direction*magnitude;
     const before=total;
     total+=advance;
-    return {...p,start:Math.max(0,p.time-seconds),advance,before,after:total};
+    return {...p,start:Math.max(0,p.time-seconds),holdUntil:p.time+holdSeconds,advance,before,after:total};
   });
-  return time=>{
+  const sample = time=>{
     let low=0, high=events.length;
     while(low<high) {
       const mid=(low+high)>>1;
@@ -70,9 +96,12 @@ export function createPulseMotion(pulses, degrees=120, seconds=.35, random=Math.
     const n=low, next=events[n], last=events[n-1];
     const active=Boolean(next && time>=next.start);
     const progress=active?Math.max(0,Math.min(1,(time-next.start)/(next.time-next.start))):0;
-    return {offset:active?next.before+next.advance*progress:(last?.after??0),
+    const eased=progress*progress*(3-2*progress);
+    return {offset:active?next.before+next.advance*eased:(last?.after??0),
+      holding:Boolean(last && time<last.holdUntil), holdUntil:last?.holdUntil??null,
       active, completed:n, lastTime:last?.time??null, nextTime:next?.time??null,
       count:events.length, advance:active?next.advance:0, nextAdvance:next?.advance??null,
       lastAdvance:last?.advance??null, startTime:active?next.start:null, progress};
   };
+  return Object.assign(sample, {events});
 }
